@@ -24,7 +24,10 @@ FUNCTIONS = {'contains': (2, 2), 'startsWith': (2, 2), 'endsWith': (2, 2), 'form
 # Only keys EasyCI really knows; e.g. github.actor or a PR number would be a guess, so they stay unsupported.
 GITHUB = {('sha',), ('ref',), ('ref_name',), ('ref_type',), ('head_ref',), ('base_ref',), ('repository',),
           ('repository_owner',), ('event_name',), ('server_url',), ('event', 'pull_request', 'head', 'sha'),
-          ('event', 'pull_request', 'base', 'sha'), ('event', 'repository', 'default_branch')}
+          ('event', 'pull_request', 'base', 'sha'), ('event', 'repository', 'default_branch'),
+          ('event', 'before'),
+          # Parsed always; workflow.py refuses it unless easyci.yml sets github_token (none or env).
+          ('token',)}
 CONTEXTS = ('github', 'env', 'runner', 'needs', 'steps', 'matrix', 'strategy', 'job')
 # `${{ ... }}`: the body may hold '...' strings (with '' escapes) containing `}}`, as in
 # fromJSON('{"a": {"b": 1}}') or format('{{0}}', x); only a `}}` outside quotes ends it.

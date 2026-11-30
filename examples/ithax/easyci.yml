@@ -3,7 +3,8 @@
 # EasyCI runs Ithax's own GitHub Actions jobs from .github/workflows/checks.yml in a WSL distro
 # made for it, ithax-ci-ubuntu24. Its tools are installed once: Python 3.11 and 3.13 (uv-managed,
 # as python3.11 / python3.13), uv, Node 22, Rust with rustfmt and clippy, Tauri's Linux
-# prerequisites, WebKitWebDriver and Xvfb. The distro's PATH leaves out Windows' own folders.
+# prerequisites, WebKitWebDriver and Xvfb. The distro's PATH leaves out Windows' own folders, and its
+# /etc/wsl.conf removes WSLg's read-only /tmp/.X11-unix at start so Xvfb can create its socket.
 #
 # Use it with:
 #   easyci run --repo D:\Ithax --profile pr --config examples\ithax\easyci.yml --no-report
@@ -11,14 +12,17 @@
 #   easyci register --repo D:\Ithax --config examples\ithax\easyci.yml --profile pr --desktop
 #
 # Profiles:
-#   pr / push   every code job (checks on 3.11 and 3.13, interface, desktop, package)
+#   pr / push   every code job (checks on 3.11 and 3.13, interface, desktop, package, decisions)
 #   quick       checks and interface only, without the Rust and packaging jobs
 version: 1
 backend: wsl:ithax-ci-ubuntu24
 report: false                           # turn on once EasyCI's verdicts match GitHub's
+# package passes github.token to scripts/package_linux.py, which only uses it to raise GitHub's API
+# rate limit for two release lookups and works without one, so the token is empty here.
+github_token: none
 profiles:
-  pr:    {event: pull_request, jobs: [checks, interface, desktop, package]}
-  push:  {event: push, jobs: [checks, interface, desktop, package]}
+  pr:    {event: pull_request, jobs: [checks, interface, desktop, package, decisions]}
+  push:  {event: push, jobs: [checks, interface, desktop, package, decisions]}
   quick: {event: pull_request, jobs: [checks, interface]}
 jobs:
   all-green: {skip: true}               # hosted aggregate; EasyCI's own `easyci` context does this
@@ -53,6 +57,12 @@ jobs:
   desktop:
     timeout_minutes: 60
     stall_minutes: 30                   # cargo builds are quiet for a while
+    toolchains: {python: ignore}
+    env: {EASYCI_PYTHON: "3.13"}
+    setup: *python
+    cleanup: *release
+  decisions:                            # docs/DECISIONS.md is only appended to, against the base
+    timeout_minutes: 10
     toolchains: {python: ignore}
     env: {EASYCI_PYTHON: "3.13"}
     setup: *python

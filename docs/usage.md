@@ -149,10 +149,16 @@ Branch on `data.state` (`queued`, `preparing`, `running`, `passed`, `failed`, `u
   `always() success() failure() cancelled()`, `contains startsWith endsWith format join toJSON
   fromJSON hashFiles`; contexts `github` (`sha ref ref_name ref_type head_ref base_ref repository
   repository_owner event_name server_url`, the pull-request head and base sha,
-  `event.repository.default_branch`), `env`, `needs`, `steps` (`outputs`, `outcome`, `conclusion`),
-  `matrix`, `strategy`, `job.status`, `runner` (`os arch temp`). Values EasyCI cannot know
-  (`github.actor`, a PR number, `secrets.*`, `vars.*`, `inputs.*`) make the job unsupported instead
-  of reading as empty.
+  `event.repository.default_branch`, `event.before` on a push, which is the run's base commit, and
+  `token` with the `github_token` setting below), `env`, `needs`, `steps` (`outputs`, `outcome`,
+  `conclusion`), `matrix`, `strategy`, `job.status`, `runner` (`os arch temp`). Values EasyCI cannot
+  know (`github.actor`, a PR number, `secrets.*`, `vars.*`, `inputs.*`) make the job unsupported
+  instead of reading as empty.
+- `github.token`: EasyCI has no token of GitHub's, so a job that reads it is unsupported unless
+  `easyci.yml` sets `github_token: none` (it is empty; for projects that only use it for rate
+  limits) or `github_token: env` (your own `GITHUB_TOKEN` from the environment of `easyci run`,
+  masked in logs and never stored in the run's plan or evidence; the run refuses to start without
+  it).
 - `runs-on: ubuntu-*` runs on the default WSL backend, `windows-*` on `native`; `macos-*` is
   unsupported.
 
@@ -182,6 +188,7 @@ gpu: optional                 # or required: nvidia-smi must exist on the backen
 busy_paths: [artifacts/local-ci/*/summary.json]  # wait while another runner is busy on this repo
 busy_stale_minutes: 15        # a 'running' summary whose folder is older than this does not block
 busy_wait_minutes: 120        # give up (run cancelled, reason busy_timeout) after this long
+github_token: none            # what github.token is: none (empty) or env (your GITHUB_TOKEN, masked)
 profiles:
   pr:   {event: pull_request, jobs: [web, julia]}
 jobs:

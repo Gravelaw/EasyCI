@@ -65,7 +65,8 @@ JuliaFlow PRs #65, #64 and #63 ran back to back without anyone watching, and eac
 
 - **No fork PRs and no GitHub secrets.** EasyCI runs your own code on your own PC. `secrets`, `vars`,
   `inputs`, `github.actor` and PR numbers are unsupported in expressions rather than read as empty.
-  `required_env` passes chosen host variables through, masked.
+  `required_env` passes chosen host variables through, masked. `github.token` is empty or your own
+  `GITHUB_TOKEN` only when `easyci.yml` says so (`github_token: none` or `env`).
 - **Windows host only.** Backends are `native` (Git Bash), `wsl:<distro>` and `podman:<distro>`.
   macOS and Linux hosts are not supported.
 - **Process-based services only on `wsl`.** PostgreSQL is the only built-in service; anything else
@@ -130,18 +131,26 @@ the evidence intact.
 
 Ithax (Gravelaw/Ithax: Python, a TypeScript interface and a Tauri desktop shell) runs from
 [`examples/ithax/easyci.yml`](../examples/ithax/easyci.yml) in its own distro, `ithax-ci-ubuntu24`.
-The first run, 20261115-230733-a3ce (profile `quick`, Ithax's main at 96d144f, `--no-report`),
-gave GitHub's verdict on the same commit:
+Every code job now gives GitHub's verdict on Ithax's main at 62abe60 (`--no-report`):
 
 | Job | EasyCI on this PC | GitHub |
 |---|---|---|
-| `checks` (3.11) | passed: 4584 tests, coverage 99.75%; 7.6 min | passed, about 10 min |
-| `checks` (3.13) | passed: 4584 tests, coverage 99.75%; 7 min | passed, about 8 min |
-| `interface` | passed: 47 Playwright tests; 7.5 min | passed, about 6 min |
+| `checks` (3.11) | passed: 4654 tests, coverage 99.75%; 3 min | passed, 6.6 min |
+| `checks` (3.13) | passed: 4654 tests, coverage 99.75%; 2.7 min | passed, 6.5 min |
+| `interface` | passed: 49 Playwright tests; 4.7 min | passed, 6.2 min |
+| `desktop` | passed: cargo fmt and clippy, 15 Rust tests, 2 shell tests under Xvfb; 3.6 min | passed, 6.9 min |
+| `package` | passed: AppImage tools checked, package built, 14 package tests; 9.4 min | passed, 24.6 min |
+| `decisions` | passed: `docs/DECISIONS.md` only appended to since 506e117; 3 s | passed, 7 s |
 
-The jobs run one after another on this PC, so the run took 22 minutes. `desktop` and `package` are
-in the `pr` and `push` profiles and have not been run here yet. Reporting stays off in the config
-until they have been compared too.
+Runs: 20261130-232743-3a5d (profile `pr`: `checks`, `interface`), 20261130-234227-6427 (`desktop`)
+and 20261130-234854-d412 (`package`, and `decisions` as a push with `--base` at the previous main
+commit, which is GitHub's `github.event.before`). The first `desktop` attempt failed because WSLg
+mounts a read-only `/tmp/.X11-unix`, where Xvfb must create its socket; the distro now removes that
+mount at start (`[boot] command` in its `/etc/wsl.conf`). `package` reads `github.token`, which the
+config sets to empty (`github_token: none`): the script only uses it for GitHub's rate limit.
+
+An earlier `quick` run on 96d144f (20261115-230733-a3ce) matched GitHub too. Reporting stays off in
+the config until it is turned on deliberately.
 
 ## JuliaFlow cache
 
