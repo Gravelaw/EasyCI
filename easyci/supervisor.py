@@ -105,8 +105,19 @@ class Supervisor:
         self.outputs = {}
         self.secrets = [os.environ[n].encode() for n in ('GH_TOKEN', 'GITHUB_TOKEN') if os.environ.get(n)]
         self.last_save = 0
+        # The plan was checked with the project's github_token setting; evaluate it the same way.
+        expr.allow_github_token(self.plan.get('github_token', 'unsupported') != 'unsupported')
 
     # ---- bookkeeping -----------------------------------------------------------------------
+    def github(self):
+        """The github context for expressions. github.token is never in the plan (it is sealed
+        evidence); with github_token: env it is the host's GITHUB_TOKEN, masked in logs like other
+        secrets (see self.secrets), and with none it stays empty."""
+        gh = dict(self.plan['github'])
+        if self.plan.get('github_token') == 'env':
+            gh['token'] = os.environ.get('GITHUB_TOKEN', '')
+        return gh
+
     def save(self):
         self.last_save = time.time()
         store.write_json(self.rd / 'run.json', self.run)
@@ -308,6 +319,11 @@ class Supervisor:
             return 'skipped', 'skipped_by_config', None
         if job['unsupported']:
             return 'unsupported', job['unsupported'][0], 'Change the workflow or add an override in easyci.yml.'
+        if self.plan.get('github_token') == 'env' and job.get('uses_github_token') and not os.environ.get('GITHUB_TOKEN'):
+            # Checked here, before any condition reads it: `easyci run` checks too, but a run started
+            # through Task Scheduler gets only EASYCI_* settings, never secrets (launch.write_launch_env).
+            return ('unsupported', 'missing_env:GITHUB_TOKEN',
+                    'github_token: env needs GITHUB_TOKEN in the environment that runs the job.')
         # As on GitHub: success() needs every dependency to have succeeded, failure() needs one to have
         # failed. A skipped or cancelled dependency makes both false, so an `if: failure()` rollback
         # does not run just because an optional upstream job was disabled.
@@ -315,7 +331,7 @@ class Supervisor:
         status = ('success' if all(r == 'success' for r in results)
                   else 'failure' if any(r == 'failure' for r in results) else 'skipped')
         if job['when'] != 'always':
-            ctx = {'github': self.plan['github'], 'needs': needs, 'status': status, 'env': job['env'],
+            ctx = {'github': self.github(), 'needs': needs, 'status': status, 'env': job['env'],
                    'matrix': job.get('matrix') or {}, 'strategy': job.get('strategy') or {},
                    'runner': {'os': 'Windows' if job['backend'] == 'native' else 'Linux'}}
             if not expr.condition(job['if'], ctx):
@@ -488,7 +504,7 @@ class Supervisor:
     def run_steps(self, job, jr, backend, ws, job_dir, needs, deadline, record):
         is_wsl = backends.is_linux(job['backend'])  # wsl: and podman: steps run on Linux
         join = posixpath.join if is_wsl else os.path.join
-        gh = self.plan['github']
+        gh = self.github()
         runner_os = 'Linux' if is_wsl else 'Windows'
         tmp = job_dir / 'tmp'
         base_env = {'CI': 'true', 'EASYCI': '1', 'EASYCI_RUN_ID': self.run_id, 'EASYCI_JOB': job['id'], 'EASYCI_SHA': self.run['commit'],
@@ -611,6 +627,9 @@ class Supervisor:
                 self.marker(f'{problem[0]}. {problem[1]}')
                 return False, {'exit_code': 1}
             actual = probe.get(step['tool'])
+            if entry is None:  # toolchains: {tool: ignore} in easyci.yml: nothing was checked
+                self.marker(f'{step["tool"]} not checked (toolchains: {step["tool"]}: ignore in easyci.yml)')
+                return True, {}
             self.marker(f'{step["tool"]} {actual} verified (requested {step["requested"] or "any"})')
             if step['tool'] == 'uv':  # setup-uv's own output; uv-path and uvx-path are refused when planning
                 found = re.search(r'\d+(?:\.\d+)*', actual or '')

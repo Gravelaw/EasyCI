@@ -163,6 +163,23 @@ class Outputs(unittest.TestCase):
 
 
 class Runs(EasyCITest):
+    def test_an_ignored_toolchain_says_it_was_not_checked(self):
+        # Ithax's config ignores python (its setup hook picks the matrix version); the log used to
+        # claim "python None verified (requested 3.13)".
+        text = ('on: pull_request\njobs:\n  j:\n    runs-on: ubuntu-latest\n    steps:\n'
+                '      - uses: actions/setup-python@v5\n        with: {python-version: "3.13"}\n'
+                '      - run: echo ran\n')
+        repo = self.make_repo(text, {'easyci.yml': 'jobs:\n  j:\n    toolchains: {python: ignore}\n'},
+                              remote='https://github.com/owner/repo.git')
+        os.environ['EASYCI_FAKE_PROBES'] = json.dumps({'python': 'Python 3.12.3', 'git': 'git version 2.50'})
+        got, doc, err = self.call('run', '--repo', repo, '--backend', 'fake', '--no-report', '--event', 'pull_request')
+        self.assertEqual(got, 0, (doc, err))
+        got, data = self.wait(doc['data']['run_id'])
+        self.assertEqual((got, data['state']), (0, 'passed'), data)
+        log = (self.run_dir(data['run_id']) / 'jobs/j/log.txt').read_text()
+        self.assertIn('python not checked (toolchains: python: ignore in easyci.yml)', log)
+        self.assertNotIn('verified', log)
+
     def test_uv_version_output_comes_from_the_probe(self):
         text = ('on: pull_request\njobs:\n  j:\n    runs-on: ubuntu-latest\n    steps:\n'
                 '      - uses: actions/checkout@v4\n      - uses: astral-sh/setup-uv@v10.3.3\n        id: uv\n'

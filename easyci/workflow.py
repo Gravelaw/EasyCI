@@ -19,7 +19,7 @@ TOP_KEYS = {'version', 'backend', 'container_backend', 'report', 'pr_comment', '
             'busy_paths',
             'artifact_threshold_mb', 'data',
             'busy_stale_minutes',
-            'busy_wait_minutes'}
+            'busy_wait_minutes', 'github_token'}
 JOB_KEYS = {'skip', 'when', 'backend', 'command', 'timeout_minutes', 'stall_minutes', 'stall_action', 'skip_steps',
             'evidence', 'required_env', 'toolchains', 'on_kill', 'on_kill_minutes', 'services', 'env',
             'setup', 'cleanup', 'cleanup_minutes'}
@@ -76,6 +76,8 @@ def load_config(text, source='easyci.yml'):
     for key in ('report', 'pr_comment', 'machine_label'):
         if not isinstance(cfg.get(key, key == 'report'), bool):
             raise ConfigError(f'{source}: {key} must be true or false')
+    if cfg.get('github_token', 'unsupported') not in ('unsupported', 'none', 'env'):
+        raise ConfigError(f'{source}: github_token must be none or env')
     if cfg.get('gpu', 'optional') not in ('required', 'optional'):
         raise ConfigError(f'{source}: gpu must be required or optional')
     if not isinstance(cfg.get('busy_paths', []), list) or not all(isinstance(p, str) and p.strip()
@@ -239,7 +241,11 @@ def github_context(inp):
           'ref_name': short, 'ref_type': ref_type, 'repository': repository,
           'repository_owner': repository.split('/')[0] if '/' in repository else '', 'event_name': inp['event'],
           'server_url': 'https://github.com', 'head_ref': '', 'base_ref': '',
+          # github.token: never stored in the plan; the supervisor adds it at run time (github_token: env).
+          'token': '',
           'event': {'repository': {'default_branch': default}}}
+    if inp['event'] == 'push':  # the commit before the push: the run's base (--base; else the merge-base)
+        gh['event']['before'] = inp['base']
     if inp['event'] == 'pull_request':
         target = inp.get('base_ref') or default  # the branch the pull request targets
         gh['event']['pull_request'] = {'head': {'sha': inp['commit']}, 'base': {'sha': inp['base'], 'ref': target}}
@@ -575,6 +581,7 @@ def plan_matrix_jobs(wf_path, wf, jid, job, jcfg, cfg, inp, gh, reserved=None):
 
 
 def plan_job(wf_path, wf, jid, job, jcfg, cfg, inp, gh, matrix=None, strategy=None):
+    expr._GITHUB_TOKEN['used'] = False  # set again by any expression of this job that reads it
     reasons, notes = [], []
     if not isinstance(job, dict):
         raise ConfigError(f'{wf_path}: job {jid} must be a mapping')
@@ -615,8 +622,17 @@ def plan_job(wf_path, wf, jid, job, jcfg, cfg, inp, gh, matrix=None, strategy=No
         reasons.append(str(error))
         backend = backend or 'native'
     try:
-        out['container'], out['gh_services'] = plan_containers(job, {'github': gh, 'matrix': matrix or {},
-                                                                     'strategy': strategy or {}})
+        # Container and service settings are resolved here, before the run has any token, so
+        # github.token there would silently be empty: refuse it even when github_token is set.
+        used_before, expr._GITHUB_TOKEN['used'] = expr._GITHUB_TOKEN['used'], False
+        try:
+            out['container'], out['gh_services'] = plan_containers(job, {'github': gh, 'matrix': matrix or {},
+                                                                         'strategy': strategy or {}})
+        finally:
+            used_here, expr._GITHUB_TOKEN['used'] = expr._GITHUB_TOKEN['used'], used_before or expr._GITHUB_TOKEN['used']
+        if used_here:
+            raise Unsupported('unsupported_container:github.token in container or service settings '
+                              '(they are resolved before the run has a token)')
     except Unsupported as error:
         reasons.append(str(error))
         out['container'], out['gh_services'] = None, {}
@@ -685,6 +701,8 @@ def plan_job(wf_path, wf, jid, job, jcfg, cfg, inp, gh, matrix=None, strategy=No
             out['toolchains'].append({'tool': mapped['tool'], 'requested': mapped['requested'], 'step': index,
                                       'if': mapped.get('if')})
     reasons.extend(unprovided_outputs(job, out['steps']))
+    # Read by the supervisor: with github_token: env, a job that reads the token needs GITHUB_TOKEN.
+    out['uses_github_token'] = expr._GITHUB_TOKEN['used']
     if not out['steps']:
         reasons.append('unsupported_job:no steps')
     add_setup_step(out, jcfg)
@@ -774,6 +792,12 @@ def parse_workflow(path, data):
 
 def build_plan(workflows, cfg, inp):
     """workflows: [(path, bytes)]; cfg: validated easyci.yml dict or {}; inp: run inputs (see cli)."""
+    with expr.github_token((cfg or {}).get('github_token', 'unsupported') != 'unsupported'):
+        return _build_plan(workflows, cfg, inp)
+
+
+def _build_plan(workflows, cfg, inp):
+    """workflows: [(path, bytes)]; cfg: validated easyci.yml dict or {}; inp: run inputs (see cli)."""
     cfg = cfg or {}
     inp = dict(inp)
     profile = inp.get('profile')
@@ -834,7 +858,8 @@ def build_plan(workflows, cfg, inp):
     plan = {'event': inp['event'], 'profile': profile, 'workflow': inp.get('workflow'), 'github': gh,
             'workflows': plan_wfs, 'jobs': ordered, 'gpu': cfg.get('gpu', 'optional'),
             'report': cfg.get('report', True), 'pr_comment': bool(cfg.get('pr_comment', False)),
-            'artifact_threshold_mb': cfg.get('artifact_threshold_mb', 100), 'data': list(cfg.get('data', []))}
+            'artifact_threshold_mb': cfg.get('artifact_threshold_mb', 100), 'data': list(cfg.get('data', [])),
+            'github_token': cfg.get('github_token', 'unsupported')}
     predict(plan)
     return plan
 

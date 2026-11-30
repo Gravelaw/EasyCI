@@ -306,6 +306,10 @@ def cmd_run(args):
             raise Fail(3, 'GH_NOT_LOGGED_IN', 'gh is installed but not logged in.' if auth['installed']
                        else 'GitHub CLI (gh) is not installed.', GH_FIX)
     check_backends(plan)
+    if plan.get('github_token') == 'env' and not os.environ.get('GITHUB_TOKEN'):
+        raise Fail(3, 'GITHUB_TOKEN_MISSING', 'easyci.yml says github_token: env, but GITHUB_TOKEN is not set.',
+                   'Set GITHUB_TOKEN to a token of yours for this run (for example from `gh auth token`), '
+                   'or use github_token: none if the project works without one.')
     if args.no_queue and store.busy():
         raise Fail(5, 'BUSY', f'The machine is busy with run {store.busy()}.',
                    'Wait for it (easyci wait), or run again without --no-queue to queue behind it.')

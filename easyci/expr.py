@@ -6,6 +6,7 @@ and `contains` `startsWith` `endsWith` `format` `join` `toJSON` `fromJSON` `hash
 Contexts: `github` (the keys EasyCI fills in), `env`, `runner`, `needs`, `steps`, `matrix`,
 `strategy`, `job`. Anything else raises Unsupported with the expression text, never a guess.
 """
+import contextlib
 import json
 import math
 import re
@@ -24,8 +25,30 @@ FUNCTIONS = {'contains': (2, 2), 'startsWith': (2, 2), 'endsWith': (2, 2), 'form
 # Only keys EasyCI really knows; e.g. github.actor or a PR number would be a guess, so they stay unsupported.
 GITHUB = {('sha',), ('ref',), ('ref_name',), ('ref_type',), ('head_ref',), ('base_ref',), ('repository',),
           ('repository_owner',), ('event_name',), ('server_url',), ('event', 'pull_request', 'head', 'sha'),
-          ('event', 'pull_request', 'base', 'sha'), ('event', 'repository', 'default_branch')}
+          ('event', 'pull_request', 'base', 'sha'), ('event', 'repository', 'default_branch'),
+          ('event', 'before'),
+          # Parsed always; workflow.py refuses it unless easyci.yml sets github_token (none or env).
+          ('token',)}
 CONTEXTS = ('github', 'env', 'runner', 'needs', 'steps', 'matrix', 'strategy', 'job')
+# github.token: EasyCI has none of GitHub's, so the parser refuses it unless easyci.yml sets
+# github_token (none or env); `used` records whether anything parsed since the last reset read it.
+_GITHUB_TOKEN = {'allowed': False, 'used': False}
+
+
+@contextlib.contextmanager
+def github_token(allowed):
+    """Allow github.token in expressions parsed inside the block (when easyci.yml sets github_token)."""
+    old = dict(_GITHUB_TOKEN)
+    _GITHUB_TOKEN.update(allowed=bool(allowed), used=False)
+    try:
+        yield _GITHUB_TOKEN
+    finally:
+        _GITHUB_TOKEN.update(old)
+
+
+def allow_github_token(allowed):
+    """For a process that only evaluates a plan already checked (the supervisor)."""
+    _GITHUB_TOKEN['allowed'] = bool(allowed)
 # `${{ ... }}`: the body may hold '...' strings (with '' escapes) containing `}}`, as in
 # fromJSON('{"a": {"b": 1}}') or format('{{0}}', x); only a `}}` outside quotes ends it.
 TEMPLATE = re.compile(r"\$\{\{((?:[^'}]|'(?:[^']|'')*'|\}(?!\}))*)\}\}", re.S)
@@ -157,6 +180,10 @@ class Parser:
 
     def check_context(self, path):
         head, rest = path[0], tuple(path[1:])
+        if head == 'github' and rest == ('token',):  # a real reference, never a quoted 'github.token'
+            _GITHUB_TOKEN['used'] = True
+            if not _GITHUB_TOKEN['allowed']:
+                raise Unsupported('unsupported_expression:github.token')
         ok = ((head == 'github' and rest in GITHUB) or (head == 'env' and len(rest) <= 1) or
               (head == 'runner' and rest in (('os',), ('arch',), ('temp',), ('name',))) or
               (head == 'needs' and (len(rest) >= 3 and rest[1] == 'outputs' or len(rest) == 2 and rest[1] == 'result')) or

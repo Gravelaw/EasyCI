@@ -64,6 +64,13 @@ onboarding it took, as a pattern for the next project:
 - **A distro of its own,** `ithax-ci-ubuntu24`, with Python 3.11 and 3.13, uv, Node 22, Rust and
   Tauri's Linux packages on the default PATH, and Windows' folders left off it
   (`appendWindowsPath=false`), so a Windows `python` or `npm` is never picked up by mistake.
+- **Xvfb needs a writable `/tmp/.X11-unix`.** WSLg mounts that folder read-only in every distro, so
+  tests that start Xvfb fail with "Xvfb did not start". A distro that needs no WSLg display can drop
+  the mount at start: `[boot] command = "umount /tmp/.X11-unix; mkdir -p /tmp/.X11-unix; chmod 1777
+  /tmp/.X11-unix"` in its `/etc/wsl.conf`.
+- **Read what the workflow takes from GitHub.** Ithax's `package` job passes `github.token` to a
+  script that only needs it for the API rate limit, so the config says `github_token: none`; a job
+  that really needs one gets your own token with `github_token: env`.
 - **A matrix of Python versions on one distro.** One `python3` cannot be both 3.11 and 3.13, so the
   config sets `toolchains: {python: ignore}` and a `setup:` hook links the matrix's version
   (from `env: {EASYCI_PYTHON: "${{ matrix.python-version }}"}`) as `python` on `$GITHUB_PATH`,
