@@ -149,8 +149,9 @@ mounts a read-only `/tmp/.X11-unix`, where Xvfb must create its socket; the dist
 mount at start (`[boot] command` in its `/etc/wsl.conf`). `package` reads `github.token`, which the
 config sets to empty (`github_token: none`): the script only uses it for GitHub's rate limit.
 
-An earlier `quick` run on 96d144f (20261115-230733-a3ce) matched GitHub too. Reporting stays off in
-the config until it is turned on deliberately.
+An earlier `quick` run on 96d144f (20261115-230733-a3ce) matched GitHub too. With every job matching,
+reporting is now on in the config (`report: true`): runs post `easyci` and `easyci/<job>` commit
+statuses on Ithax's commits, next to its own GitHub Actions checks. They are not required checks.
 
 ## JuliaFlow cache
 

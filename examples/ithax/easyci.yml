@@ -7,7 +7,7 @@
 # /etc/wsl.conf removes WSLg's read-only /tmp/.X11-unix at start so Xvfb can create its socket.
 #
 # Use it with:
-#   easyci run --repo D:\Ithax --profile pr --config examples\ithax\easyci.yml --no-report
+#   easyci run --repo D:\Ithax --profile pr --config examples\ithax\easyci.yml
 # or register it once, for the dashboard and a Desktop launcher:
 #   easyci register --repo D:\Ithax --config examples\ithax\easyci.yml --profile pr --desktop
 #
@@ -16,7 +16,7 @@
 #   quick       checks and interface only, without the Rust and packaging jobs
 version: 1
 backend: wsl:ithax-ci-ubuntu24
-report: false                           # turn on once EasyCI's verdicts match GitHub's
+report: true                            # every code job matched GitHub on 62abe60 (docs/status.md)
 # package passes github.token to scripts/package_linux.py, which only uses it to raise GitHub's API
 # rate limit for two release lookups and works without one, so the token is empty here.
 github_token: none
