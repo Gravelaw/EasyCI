@@ -105,6 +105,8 @@ class Supervisor:
         self.outputs = {}
         self.secrets = [os.environ[n].encode() for n in ('GH_TOKEN', 'GITHUB_TOKEN') if os.environ.get(n)]
         self.last_save = 0
+        # The plan was checked with the project's github_token setting; evaluate it the same way.
+        expr.allow_github_token(self.plan.get('github_token', 'unsupported') != 'unsupported')
 
     # ---- bookkeeping -----------------------------------------------------------------------
     def github(self):
@@ -317,6 +319,11 @@ class Supervisor:
             return 'skipped', 'skipped_by_config', None
         if job['unsupported']:
             return 'unsupported', job['unsupported'][0], 'Change the workflow or add an override in easyci.yml.'
+        if self.plan.get('github_token') == 'env' and job.get('uses_github_token') and not os.environ.get('GITHUB_TOKEN'):
+            # Checked here, before any condition reads it: `easyci run` checks too, but a run started
+            # through Task Scheduler gets only EASYCI_* settings, never secrets (launch.write_launch_env).
+            return ('unsupported', 'missing_env:GITHUB_TOKEN',
+                    'github_token: env needs GITHUB_TOKEN in the environment that runs the job.')
         # As on GitHub: success() needs every dependency to have succeeded, failure() needs one to have
         # failed. A skipped or cancelled dependency makes both false, so an `if: failure()` rollback
         # does not run just because an optional upstream job was disabled.

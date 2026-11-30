@@ -3,6 +3,7 @@
 import json
 import os
 import unittest
+from unittest import mock
 
 from ecsupport import EasyCITest
 from easyci import workflow
@@ -34,6 +35,37 @@ class Planning(unittest.TestCase):
         self.assertEqual(job['predicted_reason'], 'unsupported_expression:github.token')
         _, job = plan_job(TOKEN_JOB.replace('github.token', 'github.tokens'))
         self.assertEqual(job['predicted_reason'], 'unsupported_expression:github.tokens')
+
+    def test_every_real_reference_counts_and_a_quoted_name_does_not(self):
+        steps = '    steps:\n      - run: echo hi\n'
+        head = 'on: [push, pull_request]\n'
+        cases = {  # review findings: bare conditions and inherited env were missed; a string literal was not one
+            'bare step if': head + 'jobs:\n  j:\n    runs-on: ubuntu-latest\n    steps:\n'
+                            "      - run: echo hi\n        if: github.token != ''\n",
+            'bare job if': head + "jobs:\n  j:\n    runs-on: ubuntu-latest\n    if: github.token != ''\n" + steps,
+            'workflow env': head + 'env: {T: "${{ github.token }}"}\njobs:\n  j:\n    runs-on: ubuntu-latest\n' + steps,
+        }
+        for name, text in cases.items():
+            with self.subTest(name=name):
+                plan, job = plan_job(text)
+                self.assertEqual((job['predicted'], job['predicted_reason']),
+                                 ('unsupported', 'unsupported_expression:github.token'))
+                plan, job = plan_job(text, workflow.load_config('github_token: none\n'))
+                self.assertNotEqual(job['predicted'], 'unsupported')
+                self.assertTrue(job['uses_github_token'])
+        _, job = plan_job('on: [push, pull_request]\njobs:\n  j:\n    runs-on: ubuntu-latest\n    steps:\n'
+                          """      - run: echo "${{ 'github.token' }}"\n""")
+        self.assertEqual((job['predicted'], job['uses_github_token']), ('run', False))
+
+    def test_the_supervisor_refuses_a_token_job_without_github_token(self):
+        # A Task Scheduler launch passes only EASYCI_* settings, so the CLI's own check is not enough.
+        from types import SimpleNamespace
+        from easyci.supervisor import Supervisor
+        fake = SimpleNamespace(plan={'github_token': 'env'})
+        job = {'skip': False, 'unsupported': [], 'uses_github_token': True}
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop('GITHUB_TOKEN', None)
+            self.assertEqual(Supervisor.check_job(fake, job, {}, {})[:2], ('unsupported', 'missing_env:GITHUB_TOKEN'))
 
     def test_github_token_setting_is_validated(self):
         for value in ('none', 'env'):

@@ -581,6 +581,7 @@ def plan_matrix_jobs(wf_path, wf, jid, job, jcfg, cfg, inp, gh, reserved=None):
 
 
 def plan_job(wf_path, wf, jid, job, jcfg, cfg, inp, gh, matrix=None, strategy=None):
+    expr._GITHUB_TOKEN['used'] = False  # set again by any expression of this job that reads it
     reasons, notes = [], []
     if not isinstance(job, dict):
         raise ConfigError(f'{wf_path}: job {jid} must be a mapping')
@@ -691,30 +692,12 @@ def plan_job(wf_path, wf, jid, job, jcfg, cfg, inp, gh, matrix=None, strategy=No
             out['toolchains'].append({'tool': mapped['tool'], 'requested': mapped['requested'], 'step': index,
                                       'if': mapped.get('if')})
     reasons.extend(unprovided_outputs(job, out['steps']))
-    if cfg.get('github_token', 'unsupported') == 'unsupported' and uses_github_token(job):
-        reasons.append('unsupported_expression:github.token')
+    # Read by the supervisor: with github_token: env, a job that reads the token needs GITHUB_TOKEN.
+    out['uses_github_token'] = expr._GITHUB_TOKEN['used']
     if not out['steps']:
         reasons.append('unsupported_job:no steps')
     add_setup_step(out, jcfg)
     return out
-
-
-GITHUB_TOKEN_REF = re.compile(r"\bgithub\s*(?:\.\s*token\b|\[\s*'token'\s*\])", re.I)
-
-
-def uses_github_token(job):
-    """True when any ${{ }} in the job reads github.token. EasyCI has no token of GitHub's to give,
-    so such a job runs only when easyci.yml says what to use: github_token: none (empty) or env."""
-    def strings(value):
-        if isinstance(value, str):
-            yield value
-        elif isinstance(value, dict):
-            for item in value.values():
-                yield from strings(item)
-        elif isinstance(value, list):
-            for item in value:
-                yield from strings(item)
-    return any(GITHUB_TOKEN_REF.search(m.group(1)) for text in strings(job) for m in expr.TEMPLATE.finditer(text))
 
 
 # Outputs of a setup action that EasyCI does not produce. A job that reads one is unsupported:
@@ -799,6 +782,12 @@ def parse_workflow(path, data):
 
 
 def build_plan(workflows, cfg, inp):
+    """workflows: [(path, bytes)]; cfg: validated easyci.yml dict or {}; inp: run inputs (see cli)."""
+    with expr.github_token((cfg or {}).get('github_token', 'unsupported') != 'unsupported'):
+        return _build_plan(workflows, cfg, inp)
+
+
+def _build_plan(workflows, cfg, inp):
     """workflows: [(path, bytes)]; cfg: validated easyci.yml dict or {}; inp: run inputs (see cli)."""
     cfg = cfg or {}
     inp = dict(inp)
