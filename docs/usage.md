@@ -158,7 +158,7 @@ Branch on `data.state` (`queued`, `preparing`, `running`, `passed`, `failed`, `u
   `easyci.yml` sets `github_token: none` (it is empty; for projects that only use it for rate
   limits) or `github_token: env` (your own `GITHUB_TOKEN` from the environment of `easyci run`,
   masked in logs and never stored in the run's plan or evidence; the run refuses to start without
-  it).
+  it). Container and service settings cannot use it: they are resolved before the run has a token.
 - `runs-on: ubuntu-*` runs on the default WSL backend, `windows-*` on `native`; `macos-*` is
   unsupported.
 

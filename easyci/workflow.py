@@ -622,8 +622,17 @@ def plan_job(wf_path, wf, jid, job, jcfg, cfg, inp, gh, matrix=None, strategy=No
         reasons.append(str(error))
         backend = backend or 'native'
     try:
-        out['container'], out['gh_services'] = plan_containers(job, {'github': gh, 'matrix': matrix or {},
-                                                                     'strategy': strategy or {}})
+        # Container and service settings are resolved here, before the run has any token, so
+        # github.token there would silently be empty: refuse it even when github_token is set.
+        used_before, expr._GITHUB_TOKEN['used'] = expr._GITHUB_TOKEN['used'], False
+        try:
+            out['container'], out['gh_services'] = plan_containers(job, {'github': gh, 'matrix': matrix or {},
+                                                                         'strategy': strategy or {}})
+        finally:
+            used_here, expr._GITHUB_TOKEN['used'] = expr._GITHUB_TOKEN['used'], used_before or expr._GITHUB_TOKEN['used']
+        if used_here:
+            raise Unsupported('unsupported_container:github.token in container or service settings '
+                              '(they are resolved before the run has a token)')
     except Unsupported as error:
         reasons.append(str(error))
         out['container'], out['gh_services'] = None, {}

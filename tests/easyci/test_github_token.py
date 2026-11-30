@@ -57,6 +57,24 @@ class Planning(unittest.TestCase):
                           """      - run: echo "${{ 'github.token' }}"\n""")
         self.assertEqual((job['predicted'], job['uses_github_token']), ('run', False))
 
+    def test_containers_and_services_cannot_take_the_token(self):
+        # They are resolved while planning, before there is a token, so the value would be empty.
+        cfg = workflow.load_config('github_token: env\ncontainer_backend: podman:pod\n')
+        reason = ('unsupported_container:github.token in container or service settings '
+                  '(they are resolved before the run has a token)')
+        for spec in ('    container: {image: "alpine:3", env: {T: "${{ github.token }}"}}\n',
+                     '    services: {db: {image: "postgres:16", env: {T: "${{ github.token }}"}}}\n'):
+            with self.subTest(spec=spec.split(':')[0].strip()):
+                text = ('on: [push, pull_request]\njobs:\n  j:\n    runs-on: ubuntu-latest\n' + spec +
+                        '    steps:\n      - run: echo hi\n')
+                _, job = plan_job(text, cfg)
+                self.assertEqual((job['predicted'], job['predicted_reason']), ('unsupported', reason))
+        # The steps of a container job may still read it: they are evaluated at run time.
+        text = ('on: [push, pull_request]\njobs:\n  j:\n    runs-on: ubuntu-latest\n    container: alpine:3\n'
+                '    steps:\n      - run: echo "$T"\n        env: {T: "${{ github.token }}"}\n')
+        _, job = plan_job(text, cfg)
+        self.assertEqual((job['predicted'], job['uses_github_token']), ('run', True))
+
     def test_the_supervisor_refuses_a_token_job_without_github_token(self):
         # A Task Scheduler launch passes only EASYCI_* settings, so the CLI's own check is not enough.
         from types import SimpleNamespace
