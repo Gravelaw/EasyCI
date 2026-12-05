@@ -77,6 +77,15 @@ def tree_digest(folder):
     return hashlib.sha256(''.join(lines).encode('utf-8')).hexdigest()
 
 
+def inside(path, folder):
+    """True when path, once made absolute, is folder or below it."""
+    try:
+        pathlib.Path(os.path.abspath(path)).relative_to(os.path.abspath(folder))
+        return True
+    except ValueError:
+        return False
+
+
 def extract(data, dest):
     """Unpack GitHub's tarball into dest, dropping its top folder. Only regular files and folders
     are written; anything that would land outside dest is refused. Symbolic links are not
@@ -89,10 +98,12 @@ def extract(data, dest):
             parts = [p for p in parts if p not in ('', '.')]
             if not parts:
                 continue
-            if '..' in parts or member.name.startswith('/') or ':' in parts[0]:
+            # A colon anywhere could make a Windows drive-relative path (`sub/D:x` joins to `D:x`).
+            target = dest.joinpath(*parts)
+            if ('..' in parts or member.name.startswith('/') or any(':' in p for p in parts)
+                    or not inside(target, dest)):
                 raise ResolveError('action_unsafe_archive', f'the action archive has an unsafe path: {member.name}',
                                    'This action cannot be used; report it to its authors.')
-            target = dest.joinpath(*parts)
             if member.isdir():
                 target.mkdir(parents=True, exist_ok=True)
             elif member.isfile():

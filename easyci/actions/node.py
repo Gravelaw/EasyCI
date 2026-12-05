@@ -22,6 +22,7 @@ import urllib.request
 import zipfile
 
 from easyci import store
+from easyci.actions import resolve
 from easyci.backends import run_quiet, wsl
 
 MAJOR = '24'
@@ -94,7 +95,10 @@ def probe(backend_id):
     """The Node version (`v24.x.y`) EasyCI provides in a backend, or None."""
     kind, _, distro = backend_id.partition(':')
     if kind == 'wsl':
-        code, text = wsl.wsl_run(distro or wsl.default_distro(), f'{WSL_ROOT}/{MAJOR}/bin/node --version', timeout=60)
+        distro = distro or wsl.default_distro()
+        if not distro:
+            return None  # setup then reaches install(), which says how to name a distro
+        code, text = wsl.wsl_run(distro, f'{WSL_ROOT}/{MAJOR}/bin/node --version', timeout=60)
         return text.strip() if code == 0 and text.strip().startswith('v') else None
     if kind == 'native':
         exe = native_node()
@@ -179,7 +183,8 @@ def install_native(fetch=http_get):
         with zipfile.ZipFile(archive) as zf:
             for member in zf.namelist():
                 parts = member.replace('\\', '/').split('/')
-                if member.startswith('/') or '..' in parts or ':' in parts[0]:
+                if (member.startswith('/') or '..' in parts or any(':' in p for p in parts)
+                        or not resolve.inside(unpacked / member, unpacked)):
                     raise NodeError(f'the Node.js archive has an unsafe path: {member}', 'Report this to EasyCI.')
             zf.extractall(unpacked)
         inner = unpacked / f'node-{version}-win-{arch}'

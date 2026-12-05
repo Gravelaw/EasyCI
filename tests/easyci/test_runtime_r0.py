@@ -159,6 +159,13 @@ class Resolve(ecsupport.EasyCITest):
             resolve.resolve(refs.parse('o/bad@v1'), bad)
         self.assertEqual(caught.exception.reason, 'action_unsafe_archive')
         self.assertFalse((self.home / 'actions' / 'o' / 'bad' / ('b' * 40)).exists())
+        # A drive-qualified name below the top folder would be a drive-relative path on Windows.
+        for name in ('sub/D:escaped.txt', 'D:x/y.txt'):
+            with self.subTest(name=name), self.assertRaises(resolve.ResolveError) as caught:
+                resolve.extract(tarball({name: 'x'}), self.tmp / 'out')
+            self.assertEqual(caught.exception.reason, 'action_unsafe_archive')
+        self.assertFalse(resolve.inside(self.tmp / 'a' / '..' / '..' / 'b', self.tmp / 'a'))
+        self.assertTrue(resolve.inside(self.tmp / 'a' / 'b', self.tmp / 'a'))
 
     def test_self_reads_the_snapshot(self):
         snap = self.tmp / 'snap'
@@ -230,6 +237,15 @@ class Node(ecsupport.EasyCITest):
             inst.assert_not_called()
         code, doc, _ = self.call('setup', '--node', '--backend', 'podman:x', '--yes')
         self.assertIn('skipped', doc['data']['node'][0])
+
+    def test_no_default_distro_gives_the_fix_not_an_internal_error(self):
+        with mock.patch.object(node.wsl, 'default_distro', return_value=None), \
+                mock.patch.object(node.wsl, 'wsl_run') as run:
+            self.assertIsNone(node.probe('wsl'))
+            run.assert_not_called()
+            code, doc, _ = self.call('setup', '--node', '--backend', 'wsl', '--yes')
+        self.assertEqual((code, doc['error']['code']), (3, 'NODE_INSTALL_FAILED'), doc)
+        self.assertIn('--backend wsl:<distro>', doc['error']['fix'])
 
     def test_doctor_reports_node_per_backend(self):
         found = [{'name': 'd', 'state': 'Running', 'version': '2', 'default': True}]
