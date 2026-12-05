@@ -153,6 +153,24 @@ An earlier `quick` run on 96d144f (20261115-230733-a3ce) matched GitHub too. Wit
 reporting is now on in the config (`report: true`): runs post `easyci` and `easyci/<job>` commit
 statuses on Ithax's commits, next to its own GitHub Actions checks. They are not required checks.
 
+**First reported run.** With reporting on and Ithax registered, run 20261205-170127-a560 tested
+Ithax's main at ad7a164 the way its Desktop launcher does (no flags: the registered config and the
+`pr` profile). Its Python matrix is now 3.12 and 3.13; 3.12 is the distro's own Python. Every job
+passed and posted a green status on the commit, next to GitHub's own green run:
+
+| Status on ad7a164 | EasyCI on this PC | GitHub |
+|---|---|---|
+| `easyci/checks-3.12` | success: 5678 tests, coverage 99.31%; 3.7 min | success, 9.6 min |
+| `easyci/checks-3.13` | success: 5678 tests, coverage 99.31%; 3.3 min | success, 7.5 min |
+| `easyci/interface` | success: 49 Playwright tests; 4.6 min | success, 5.2 min |
+| `easyci/desktop` | success: 15 Rust tests, 2 shell tests under Xvfb; 3.3 min | success, 7.6 min |
+| `easyci/package` | success: 14 package tests; 4.7 min | success, 8.2 min |
+| `easyci/decisions` | success; 3 s | success, 6 s |
+| `easyci` | success, 19.9 min in all (jobs run one after another) | `all-green` success |
+
+An earlier reported run (20261201-004955-deff, on 62abe60) was cancelled on request after four jobs
+had posted success; its `package`, `decisions` and `easyci` statuses on 62abe60 read "cancelled".
+
 ## JuliaFlow cache
 
 JuliaFlow's default is now native (`examples/juliaflow/easyci.yml`). Its Julia depot, npm cache and
