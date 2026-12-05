@@ -15,14 +15,19 @@ What changed from draft 2:
   language, matrices, local caches, artifacts between jobs, `setup:`/`cleanup:` hooks, services,
   the Podman backend (instead of Docker), `github_token`, `easyci register`, the dashboard, `watch`,
   the MCP server, PR comments, `target_url` and machine labels.
-- **Three new sections.** A compatibility contract (section 14), environment provisioning
-  (section 15) and runner-label mapping with a secrets policy (section 16), built on a survey of 20
-  popular public repositories run on 2026-12-05.
+- **Three new sections and a scope.** A compatibility contract (section 14), environment
+  provisioning (section 15) and runner-label mapping with a secrets policy (section 16), built on a
+  survey of 20 popular public repositories run on 2026-12-05. EasyCI targets core CI jobs (tests,
+  builds, lint, docs, benchmarks: about 60% of surveyed job definitions); release, security-upload,
+  automation and coverage jobs stay on GitHub. Section 3.1 compares EasyCI honestly with a
+  self-hosted runner, and positioning is the owner's first open question.
 - **Roadmap.** The MVP and Phases 1-4 are marked delivered. Phase 5, "Broad compatibility", is new
-  and has a measurable exit condition.
-- **Numbering.** Sections 1-13 keep their numbers and the MVP acceptance criteria keep theirs
-  (1-18), so references in code and tests stay valid. Draft 2's sections 14 (MVP acceptance) and 16
-  (roadmap), which `docs/status.md` cites, are now sections 17 and 19.
+  and has a measurable exit condition on core CI jobs. PR #17 (any version or SHA pin of mapped
+  actions, case-insensitive functions) is described as delivered.
+
+Sections 1-13 keep their numbers and the MVP acceptance criteria keep theirs (1-18), so references
+in code and tests stay valid. Draft 2's sections 14 (MVP acceptance) and 16 (roadmap), which
+`docs/status.md` cites, are now sections 17 and 19.
 
 EasyCI is a local-first CI tool for a developer, or a small team, with a Windows PC. It reads the
 GitHub Actions workflows a repository already has, runs them on that PC (inside WSL, directly on
@@ -89,10 +94,19 @@ right toolchains (section 15).
 A read-only survey on 2026-12-05 ran EasyCI's planner, unchanged and without any `easyci.yml`, over
 the workflows of 20 popular public repositories (requests, flask, fastapi, pytest, scikit-learn,
 ruff, express, axios, vite, got, tokio, ripgrep, gin, cobra, junit5, spring-petclinic,
-Newtonsoft.Json, DataFrames.jl, rails, laravel): 559 jobs in total. As they stand, 11 jobs (2%)
-would run. If any version or commit-SHA pin of the core actions were accepted, 63 (11%) would. The
-blockers are listed in section 14.4. The product is sound for repositories shaped like JuliaFlow and
-Ithax; it is not yet a general tool. Phase 5 (section 19) is the plan to close that gap.
+Newtonsoft.Json, DataFrames.jl, rails, laravel): 559 planned jobs from 438 job definitions in the
+workflow files. As they stand, 11 jobs (2%) would run. If any version or commit-SHA pin of the core
+actions were accepted, 63 (11%) would. The blockers are listed in section 14.4.
+
+Not every job is a candidate. Classified by purpose (by keyword, so approximate), about 60% of the
+438 job definitions are "core CI": tests, builds, linting, docs and benchmarks. About 37% are
+release and publishing, security scans, repository automation and coverage uploads, which need
+secrets, GitHub services or GitHub-only events and belong on GitHub (section 14.6). Of the 240 core
+job definitions, 18 (about 7%) plan as runnable even with the action version fix of PR #17.
+
+The product is sound for repositories shaped like JuliaFlow and Ithax; it is not yet a general
+tool. Phase 5 (section 19) is the plan to close that gap for core CI jobs, and whether to go further
+is the owner's first open question (section 20.2).
 
 ## 2. Target users and personas
 
@@ -114,8 +128,8 @@ The landscape was compared on 2026-11-07. The conclusions still hold:
 | Option | Why not, for this kind of user | What EasyCI takes from it |
 |---|---|---|
 | **GitHub-hosted runners** | Metered minutes; with a zero spending limit jobs silently never start, and with a raised one the cost is paid to wait on someone else's machine | The workflow YAML itself; the commit-status contract |
-| **Self-hosted `actions/runner`** | Runs the real YAML, but needs an always-online service, a registration token, care to keep fork PRs off the PC, and GitHub stays the control plane (and has proposed charging for self-hosted minutes on private repositories) | Run the real YAML, not a copy |
-| **nektos/act** | Needs Docker; images approximate the hosted runners; good for "does my YAML parse", not a trustworthy gate; reports nothing to GitHub | Read `.github/workflows` directly |
+| **Self-hosted `actions/runner`** | The strongest alternative; see section 3.1 | Run the real YAML, not a copy |
+| **nektos/act** | Runs before a push, but needs Docker; its images approximate the hosted runners; services and some actions behave differently; reports nothing to GitHub. See section 3.1 | Read `.github/workflows` directly |
 | **Jenkins** | A Java controller, plugins, Groovy and an admin UI for one person; see section 4 | Commit-pinned snapshots, sha256 inventories, fail-closed locks, never-overwrite promotion, localhost-only |
 | **Woodpecker / Drone** | A server plus agents, Docker, and a forge webhook reaching the PC | A simple pipeline model |
 | **Gitea / Forgejo Actions** | Actions-compatible YAML, but requires hosting a forge | Compatibility target for the YAML subset |
@@ -128,6 +142,46 @@ EasyCI's position: **the control plane is a folder on your own disk, the engine 
 process per run, the workflow definition is the one GitHub already reads, and the only external
 contact is posting statuses (and optionally one comment) on your own commit through the `gh` login
 you already have.** No server, no new secret, no inbound network, no Docker.
+
+### 3.1 Does an existing tool make EasyCI redundant?
+
+The owner asked this directly, and the honest answer is: partly.
+
+**A self-hosted GitHub Actions runner** (`actions/runner`) installed in WSL on the same PC runs the
+real workflows with near-full compatibility: any marketplace action, secrets, reusable workflows,
+composite actions and every event GitHub supports. Its minutes are not billed today. For the
+original JuliaFlow problem (hosted minutes used up, spending limit zero) it would have worked. Its
+costs are:
+
+- Actions must stay enabled on the repository, and the runner must be registered with a
+  registration token and kept online as a service.
+- Jobs start only from GitHub events, that is after a push. There is no "check this local commit
+  before I push" and no run an agent can start on an arbitrary commit.
+- GitHub remains the control plane, so a future pricing change for self-hosted minutes (one was
+  proposed in 2025 and postponed) or an outage affects it.
+- On a public repository, pull requests from forks can run code on the PC unless the repository is
+  configured carefully.
+- It provides no sealed evidence, no promotion, no JSON contract for agents, no failure explanation
+  and no plain-language status. Logs live on GitHub.
+
+**nektos/act** runs workflows locally before a push, which EasyCI also does, but in Docker images
+that approximate the hosted runners, with known differences in services and some actions, and it
+reports nothing to GitHub. It answers "does my workflow roughly work", not "is this commit green".
+
+**What EasyCI offers that neither does:** runs on any local commit, before or without a push,
+started by a person or an agent; no GitHub-side setup beyond the `gh` login; a detached supervisor
+with heartbeat, stall detection and orphan reaping; sealed, verifiable evidence and never-overwrite
+promotion; `explain`, the status sentence and the dashboard; the same result posted on the commit.
+
+**EasyCI's main weakness:** compatibility. It re-implements GitHub Actions semantics itself, so
+every action, key and expression it supports is code to write and keep in step with GitHub. Today
+only about 7% of core CI job definitions in popular repositories plan as runnable (section 1.3), and
+some job types (secrets, hosted services, GitHub-only events) will never be. A self-hosted runner
+has none of this cost.
+
+How EasyCI should position itself against these tools (stay a focused local-verification layer,
+hand unsupported jobs to a self-hosted runner or act, or pursue broad compatibility) is not decided
+here. It is the first open question for the owner (section 20.2).
 
 ## 4. Decision: Jenkins off the critical path (done)
 
@@ -364,17 +418,20 @@ working folder). There is no second copy of the workflow to keep in sync.
 
 ### 8.2 `uses:` mapping
 
-| Action | Versions accepted today | EasyCI behaviour |
+| Action | Versions accepted | EasyCI behaviour |
 |---|---|---|
-| `actions/checkout` | `v3`-`v5` (tags such as `v4` or `v4.2.1`) | Clean clone of the tested commit from the bundle (`path:` honoured). `ref:` must be empty or name the tested commit or ref; `repository:` must be this repository; `submodules` is unsupported. `fetch-depth` is ignored: the bundle holds the commit and its base |
+| `actions/checkout` | Any tag or commit-SHA pin (PR #17) | Clean clone of the tested commit from the bundle (`path:` honoured). `ref:` must be empty or name the tested commit or ref; `repository:` must be this repository; `submodules` is unsupported. `fetch-depth` is ignored: the bundle holds the commit and its base |
 | `actions/setup-node`, `actions/setup-python`, `julia-actions/setup-julia`, `actions/setup-java`, `actions/setup-go` | Any ref | **Verification, not installation.** The backend is probed and the requested version must match by the components given (`25` matches 25.9.0, `1.12.7` must be exact; `x` and `*` are wildcards). A version taken from a matrix is resolved first. Version files (`*-file` inputs) are unsupported. A mismatch makes the job unsupported with `toolchain_mismatch:...` and a fix sentence. A setup step with an `if:` is only checked when it runs. `cache:` inputs are ignored |
 | `astral-sh/setup-uv` | Any ref | Verification as above. Without a `version` input, the pin setup-uv itself would use is checked: `required-version` in `uv.toml`, else `[tool.uv]` in `pyproject.toml`, at the tested commit (a range is unsupported). `version: latest` accepts any installed uv. Download and cache inputs are ignored; inputs that change the environment (`python-version`, `activate-environment`, `tool-dir`, ...) are unsupported. The `uv-version` output comes from the probe; reading `uv-path` or `uvx-path` is unsupported |
-| `actions/cache`, `actions/cache/restore`, `actions/cache/save` | `v3`, `v4` | **Local cache.** Exact key first, then the newest entry for each `restore-keys` prefix; `actions/cache` saves after the job passes. Outputs `cache-hit`, `cache-primary-key`, `cache-matched-key`. Native jobs cache under `%EASYCI_HOME%\cache\<project>`, WSL jobs inside the distro; each project's cache is capped by `cache_limit_gb` (default 10). Glob or `!` paths and `lookup-only` are unsupported; inside job containers the cache is always a miss |
-| `actions/upload-artifact` | `v3`, `v4` | Copies `path:` into the run's evidence; `if-no-files-found` honoured; large artifacts go to the artifact store |
-| `actions/download-artifact` | `v3`, `v4` | Copies an artifact uploaded earlier in the same run (`name` and `path` only) |
+| `actions/cache`, `actions/cache/restore`, `actions/cache/save` | Any tag or commit-SHA pin (PR #17) | **Local cache.** Exact key first, then the newest entry for each `restore-keys` prefix; `actions/cache` saves after the job passes. Outputs `cache-hit`, `cache-primary-key`, `cache-matched-key`. Native jobs cache under `%EASYCI_HOME%\cache\<project>`, WSL jobs inside the distro; each project's cache is capped by `cache_limit_gb` (default 10). Glob or `!` paths and `lookup-only` are unsupported; inside job containers the cache is always a miss |
+| `actions/upload-artifact` | Any tag or commit-SHA pin (PR #17) | Copies `path:` into the run's evidence; `if-no-files-found` honoured; large artifacts go to the artifact store |
+| `actions/download-artifact` | Any tag or commit-SHA pin (PR #17) | Copies an artifact uploaded earlier in the same run (`name` and `path` only) |
 | anything else | | `unsupported`, naming the action. `skip_steps`, `command:` or `skip: true` are the escape hatches (section 14.5) |
 
-The version column is the policy that Phase 5 changes (section 14.4).
+Before PR #17, checkout was accepted only at `v3`-`v5` and cache and artifacts only at `v3`/`v4`.
+Now any non-empty ref of a mapped action is accepted, because EasyCI carries out the action itself
+and never downloads it; a mapped action with no version at all is unsupported. Section 14.4 states
+the policy and what still has to follow it.
 
 ### 8.3 `${{ }}` expressions
 
@@ -385,8 +442,7 @@ settings:
   property access `a.b`, `a['b']`, `a[0]`, and `*` filters.
 - Status functions `always()`, `success()`, `failure()`, `cancelled()`.
 - Functions `contains`, `startsWith`, `endsWith`, `format`, `join`, `toJSON`, `fromJSON` and
-  `hashFiles`. Names must be spelled exactly so today; GitHub accepts any case (`toJson`), which
-  Phase 5 adds.
+  `hashFiles`. Function names are case-insensitive, as on GitHub (`toJson` works; PR #17).
 - Contexts: `github` (`sha`, `ref`, `ref_name`, `ref_type`, `head_ref`, `base_ref`, `repository`,
   `repository_owner`, `event_name`, `server_url`, `event.pull_request.head.sha`,
   `event.pull_request.base.sha`, `event.repository.default_branch`, and `event.before` on a push,
@@ -398,7 +454,9 @@ settings:
 
 Values EasyCI cannot know (`secrets.*`, `vars.*`, `inputs.*`, `github.actor`, pull-request numbers
 and titles, other `github.event` fields) make the job unsupported rather than reading as empty,
-with the expression in the reason.
+with the expression in the reason. An `env:` given as one expression instead of a mapping (for
+example `env: ${{ fromJSON(...) }}`) at workflow, job or step level is reported as
+`unsupported_expression:<where> env as one expression` (PR #17).
 
 ### 8.4 `easyci.yml`
 
@@ -568,7 +626,8 @@ compared with `easyci compare`, and shown in the PR comment against the last pas
 ## 14. Compatibility contract
 
 This section states what a repository needs in order to run on EasyCI, and what EasyCI promises in
-return. It is the contract Phase 5 widens.
+return. It is the contract Phase 5 widens. It covers **core CI jobs** (section 14.6); jobs that are
+GitHub-hosted by nature stay on GitHub.
 
 ### 14.1 What a repository needs
 
@@ -592,11 +651,11 @@ nothing unknown counts as passed. `easyci plan` shows all of this without runnin
 
 | Event | Supported | How |
 |---|---|---|
-| `push` | Yes | Default on the default branch. The base is `--base` or the merge-base; `github.event.before` is that base |
-| `pull_request` | Yes | Default on other branches. Base is the merge-base with the target branch (`--base-ref`, default the default branch); head and base SHAs available, the PR number and title are not |
-| `workflow_dispatch` | Yes, by name | Selected with `--workflow` or a profile's `workflow:`; `inputs.*` is unsupported |
-| `pull_request_target`, `schedule`, `merge_group`, `release`, `workflow_run`, `issue_comment` and others | No | Such workflows are simply not selected. `pull_request_target` exists to run with secrets on fork code, which EasyCI never does |
-| `workflow_call` | Not as an event | Relevant only as reusable workflows (section 14.4, Phase 5) |
+| `push` (71 workflows in the survey) | Yes | Default on the default branch. The base is `--base` or the merge-base; `github.event.before` is that base |
+| `pull_request` (71) | Yes | Default on other branches. Base is the merge-base with the target branch (`--base-ref`, default the default branch); head and base SHAs available, the PR number and title are not |
+| `workflow_dispatch` (56) | Yes, by name | Selected with `--workflow` or a profile's `workflow:`; `inputs.*` is unsupported |
+| `schedule` (43), `pull_request_target` (19), `issues` (13), `issue_comment`, `merge_group`, `release`, `workflow_run` and others | No | Such workflows are simply not selected. They are mostly repository automation and releases, which stay on GitHub (section 14.6). `pull_request_target` exists to run with secrets on fork code, which EasyCI never does. A scheduled workflow's jobs can still be run by hand through a profile if they are also triggered by `workflow_dispatch` |
+| `workflow_call` (25) | Not as an event | Marks a reusable workflow; calling one is reported `unsupported_reusable_workflow` today (section 14.4, Phase 5) |
 
 ### 14.3 Runner labels
 
@@ -612,22 +671,25 @@ A job's `backend` in `easyci.yml` always wins over its label.
 
 ### 14.4 Action version policy and what is honestly unsupported
 
-Today the mapped actions are accepted only at the major versions EasyCI was written against:
-checkout `v3`-`v5`, cache and artifacts `v3`/`v4` (the setup actions accept any ref). Popular
-repositories have moved on: they use `checkout@v5`/`v6`, `upload-artifact@v5`-`v7`, and many pin
-every action to a full commit SHA for supply-chain safety. In the survey this policy blocked 174
-action uses.
+Until PR #17 the mapped actions were accepted only at the major versions EasyCI was written
+against: checkout `v3`-`v5`, cache and artifacts `v3`/`v4` (the setup actions already accepted any
+ref). Popular repositories have moved on: they use `checkout@v5`/`v6`, `upload-artifact@v5`-`v7`,
+and many pin every action to a full commit SHA for supply-chain safety. In the survey this policy
+blocked 174 action uses.
 
-**Proposed policy (being implemented in a parallel change; this is the rule it must meet):**
+**Policy.** Points 1 and 2 are delivered by PR #17; points 3 and 4 are Phase 5.
 
-1. Any tag (`v4`, `v4.2.1`, `v7`) or full 40-character commit SHA of a mapped action is accepted.
-   EasyCI implements the behaviour itself and never downloads the action, so the ref does not
-   change what runs. Branch refs (`@main`) are accepted on the same reasoning and noted in the plan.
-2. The ref is recorded in `plan.json`, so the evidence shows what the workflow asked for.
+1. Any tag (`v4`, `v4.2.1`, `v7`) or commit-SHA pin of a mapped action is accepted. EasyCI carries
+   out the action itself and never downloads it, so the ref does not change what runs. In practice
+   any non-empty ref is accepted, branch refs (`@main`) included; whether that is right for branch
+   refs is open question 4. A mapped action with no version at all is unsupported.
+2. The `uses:` text, ref included, is recorded in `plan.json`, so the evidence shows what the
+   workflow asked for.
 3. The safety net moves from the version to the **inputs**: every `with:` input of a mapped action
    is either implemented, explicitly ignored (with a note in the plan) or unsupported, as setup-uv
-   already does. An input added in a newer major version that EasyCI does not know is therefore
-   reported, never dropped silently.
+   already does. An input added in a newer major version that EasyCI does not know is then
+   reported, never dropped silently. Today checkout, cache and the artifact actions still check only
+   the inputs they know to be unsupported.
 4. Where major versions differ in behaviour EasyCI implements (for example upload-artifact v4's
    rule that names are unique within a run), EasyCI follows the newest behaviour and says so in the
    plan.
@@ -637,19 +699,20 @@ blockers):
 
 | Blocker | Jobs | Status |
 |---|---|---|
-| Action version policy (checkout/cache/artifact versions, SHA pins) | 174 uses | Fix in progress (above) |
+| Action version policy (checkout/cache/artifact versions, SHA pins) | 174 uses | Delivered by PR #17 |
 | `dtolnay/rust-toolchain` | 69 | Phase 5: verify like the other setup actions (toolchain name, components, targets) |
 | macOS runners | about 48 | Out of scope (no macOS host) |
-| Job-level `continue-on-error` | 42 | Phase 5: honour it (literal or matrix expression), as GitHub does |
-| Reusable workflow calls (`jobs.<id>.uses`) | 40 | Phase 5: local `./.github/workflows/x.yml` only |
+| Job-level `continue-on-error` | 42 | Phase 5. Needs a design first: how a failed but allowed job shows in the overall result, in its GitHub context and to the jobs that `need` it |
+| Reusable workflow calls (`jobs.<id>.uses`) | 40 | Reported as `unsupported_reusable_workflow:<ref>` (PR #17). Phase 5: expand local `./.github/workflows/x.yml` |
 | Third-party runner labels (`depot-*`, `namespace-*`) | several repos | Phase 5: `runner_labels` |
-| Function name case (`toJson`, `fromJson`) | several repos | Phase 5: case-insensitive names |
+| Function name case (`toJson`, `fromJson`) | several repos | Delivered by PR #17 |
 | `pnpm/action-setup`, `ruby/setup-ruby`, `actions/setup-dotnet` | several repos | Phase 5: verification |
 | Local composite actions (`uses: ./.github/actions/x`) | several repos | Phase 5: expand their `run:` and mapped steps inline |
 | `secrets.*` | 5 repos | Not planned (section 16.2) |
 | `docker/setup-*`, `docker/build-push-action` | several repos | Not planned; Podman covers `container:`/`services:` only |
 | `codecov/codecov-action`, `github/codeql-action` | several repos | Not planned: they upload to hosted services and need tokens. `skip_steps` is the answer |
 | Service `options` other than health checks, service `volumes` | several repos | Revisit after Phase 5 |
+| `env:` as one expression (workflow, job or step) | a few repos | Reported precisely since PR #17; supporting it is not planned |
 
 ### 14.5 Escape hatches
 
@@ -668,6 +731,38 @@ A job that cannot run as written can still be brought under EasyCI without chang
 
 Every hatch is recorded in the plan and the evidence, so a reader can see exactly what was not run
 as GitHub would have run it.
+
+### 14.6 Core CI jobs and what stays on GitHub
+
+The survey's 438 job definitions were classified by purpose, by keywords in their names, steps and
+triggers. The counts are approximate.
+
+| Purpose | Job definitions | EasyCI's target? |
+|---|---|---|
+| Tests | 135 (in 18 of the 20 repositories) | Yes: core CI |
+| Build and packaging | 53 | Yes: core CI |
+| Lint, formatting, type checks | 52 | Yes: core CI |
+| Documentation builds | 12 | Yes: core CI |
+| Benchmarks | 12 | Yes: core CI |
+| **Core CI together** | **about 264 (about 60%)** | |
+| Release and publishing | 99 | No: needs registry or release secrets |
+| Security scans (CodeQL, zizmor, Scorecard) | 25 | No: upload to GitHub's code-scanning service |
+| Repository automation (labels, stale issues, triage, Dependabot, issue and PR comments) | 39 | No: triggered by `issues`, `issue_comment`, `pull_request_target` or `schedule`, and acts on GitHub itself |
+| Coverage upload | 5 | No: needs a hosted service and its token |
+| **GitHub-hosted by nature** | **about 168 (about 37%)** | |
+
+The remaining few percent did not fit a category. Because the classification is by keyword, the
+category counts are approximate; the core-CI set the survey uses for the runnable measure has about
+240 job definitions, and that is the figure used in section 19.1.
+
+**Core CI is what EasyCI is for:** the checks a developer wants answered before or right after a
+push, which run the project's own code with its own toolchains. Jobs that are GitHub-hosted by
+nature need secrets, GitHub services or GitHub-only events, and gain nothing from running on the
+developer's PC. They are out of scope and stay on GitHub, next to EasyCI's statuses, as Ithax's
+`pr-title` job and JuliaFlow's hosted gate already do.
+
+With PR #17's version fix, 18 of the about 240 core job definitions plan as runnable (about 7%).
+Phase 5 aims at this group.
 
 ## 15. Environment provisioning
 
@@ -810,6 +905,10 @@ sections 14-16 above.
 - **No GitHub App, no Check Runs, no webhooks** (the owner's decision; statuses through `gh` need no
   app, no private key and no inbound network).
 - **No deployment.** Promotion into a local release folder is the end of the line.
+- **Jobs that are GitHub-hosted by nature stay on GitHub:** release and publishing, security scans
+  that upload to GitHub, repository automation (labels, stale issues, triage, comments) and coverage
+  uploads, about 37% of the surveyed job definitions (section 14.6). EasyCI does not aim to run
+  them, and its compatibility target excludes them.
 - Not a replacement for pre-commit hooks or a project's own test runner; not a Jenkins migration
   tool.
 
@@ -827,54 +926,65 @@ anything. Reusable workflows and actions from other repositories remain out of s
 | **Phase 2: Humans and agents** | Setup, launchers, dashboard, watch, PR comment, MCP | Delivered. The owner started a run from the dashboard and read the result there (run 20261115-192555-9ef9, 72 minutes, all green) |
 | **Phase 3: Data science and releases** | Containers, services, artifact store, data hashes, promotion | Delivered with Podman instead of Docker. JuliaFlow's release candidate ran natively in 56 minutes and was promoted with a verified receipt |
 | **Phase 4: Team** | Machine labels, team guide, container evaluation | Delivered, with two simulated machines (the real second-PC check was skipped by the owner). GitHub App declined by the owner |
-| **Phase 5: Broad compatibility** | Most Linux and Windows jobs of ordinary repositories run without hand work | Proposed (below) |
+| **Phase 5: Broad compatibility** | Most core CI jobs (tests, builds, lint, docs, benchmarks) of ordinary repositories on Linux and Windows run without hand work | Proposed (below). Its first items were delivered early by PR #17 |
 
 ### 19.1 Phase 5: Broad compatibility
 
-Contents, in the order of jobs unblocked per unit of work:
+Already delivered by PR #17 (open at the time of writing, branch `claude/compat-quick-fixes`):
+any tag or commit-SHA pin of checkout, cache and the artifact actions; case-insensitive function
+names; precise reasons for `jobs.<id>.uses` (`unsupported_reusable_workflow`) and for `env:` given
+as one expression.
 
-1. **Action version policy** (section 14.4): any tag or full SHA of a mapped action; inputs as the
-   safety net. In progress in a parallel change.
-2. **Job-level `continue-on-error`**, literal or from a matrix value, with GitHub's result rules (the
-   job's failure does not fail the run or `needs`).
-3. **Case-insensitive function names** in expressions.
-4. **More setup actions, verified not installed:** `dtolnay/rust-toolchain` (toolchain, components,
+Remaining contents, in the order of jobs unblocked per unit of work:
+
+1. **Inputs as the safety net** for checkout, cache and the artifact actions (section 14.4,
+   points 3 and 4).
+2. **Job-level `continue-on-error`**, literal or from a matrix value. This needs a short design
+   before code: on GitHub a failed job that is allowed to fail leaves the workflow green, its
+   dependants see `needs.<job>.result == 'failure'`, and its own check shows as failed. EasyCI must
+   decide what the job's `easyci/<job>` context, the overall `easyci` context, the status sentence
+   and the jobs that `need` it show, and say so in the plan.
+3. **More setup actions, verified not installed:** `dtolnay/rust-toolchain` (toolchain, components,
    targets, also `rust-toolchain.toml`), `pnpm/action-setup`, `ruby/setup-ruby` (with
    `.ruby-version`), `actions/setup-dotnet`. Version-file inputs for the existing setup actions
    (`.nvmrc`, `.python-version`) where the file is read at the tested commit.
-5. **Reusable workflows from the same repository** (`jobs.<id>.uses: ./.github/workflows/x.yml`):
+4. **Reusable workflows from the same repository** (`jobs.<id>.uses: ./.github/workflows/x.yml`):
    the called workflow's jobs are expanded inline with its `with:` values as `inputs.*` (literals
    and known contexts only); `secrets: inherit` makes the jobs unsupported only if they read a
    secret.
-6. **Local composite actions** (`uses: ./.github/actions/x`): their `run:` and mapped steps are
+5. **Local composite actions** (`uses: ./.github/actions/x`): their `run:` and mapped steps are
    expanded inline, with `inputs.*` from `with:` and outputs mapped back.
-7. **`runner_labels`** (section 16.1) and `*-arm` labels made explicitly unsupported.
-8. **Provisioning generator and matrix selection** (section 15.2).
+6. **`runner_labels`** (section 16.1) and `*-arm` labels made explicitly unsupported.
+7. **Provisioning generator and matrix selection** (section 15.2).
 
 **Exit condition.** Both of the following:
 
-1. **Survey share.** The 20-repository planner survey of 2026-12-05 is run again on the same
-   repositories (the script is in the owner's notes, not in this repository; the repositories'
-   current default branches are used and the date recorded). A job counts as *runnable* when the
-   planner reports no unsupported reason for it with no `easyci.yml` other than a default backend.
-   The denominator is all surveyed jobs minus jobs on macOS runners and minus jobs that read
-   `secrets.*` (both counted by the script), because Phase 5 does not aim at them. **Target: at
-   least 40% of that denominator runnable, and at least 15 of the 20 repositories with at least one
-   runnable job.** Today's figures on the same definition are about 2% (11 jobs), rising to about
-   13% (63 of roughly 480) once the version policy lands.
+1. **Survey share of core CI jobs.** The 20-repository planner survey of 2026-12-05 is run again
+   on the same repositories (the script is in the owner's notes, not in this repository; the
+   repositories' current default branches are used and the date recorded). A job counts as
+   *runnable* when the planner reports no unsupported reason for it with no `easyci.yml` other than
+   a default backend. **The denominator is core CI job definitions only** (tests, build and
+   packaging, lint and formatting, docs, benchmarks; section 14.6), minus jobs on macOS runners and
+   minus jobs that read `secrets.*`. Release and publishing, security uploads, repository automation
+   and coverage-upload jobs are excluded because they stay on GitHub by design. **Target: at least
+   40% of that denominator runnable, and at least 15 of the 20 repositories with at least one
+   runnable test job.** The starting point, with PR #17, is 18 of about 240 core job definitions
+   (about 7%) before macOS and secrets jobs are removed from the denominator.
 2. **A third real project.** A third repository, not JuliaFlow or Ithax and chosen by the owner,
    runs green on EasyCI with reporting on: three consecutive unattended runs whose verdicts match
    its hosted CI on the same commits, with its distro built from the generated provisioning script.
 
-Why 40%. The survey counted blockers per job, and many jobs have more than one, so the gains do not
-simply add up. After the version policy, the four largest remaining blockers that Phase 5 addresses
-are rust-toolchain (69 jobs), job-level `continue-on-error` (42), reusable workflows (40) and the
-smaller setup actions and label mappings together. If roughly half of the jobs they touch have no
-other blocker, Phase 5 adds about 120-130 jobs to the 63, which is about 40% of a denominator near
-480. That is ambitious enough to force the general work (versions, inputs, composite expansion) and
-honest about what stays out (codecov, CodeQL, Docker build actions, secrets). If the first re-run
-after items 1-4 shows the overlap assumption was badly wrong, the target is revised once, with the
-owner's agreement and the measured numbers written into this section, rather than quietly.
+Why 40%. Restricting the denominator to core CI removes most of the jobs whose blockers Phase 5
+will never address (secrets, hosted uploads, GitHub-only events), so what remains is dominated by
+the blockers Phase 5 does address: rust-toolchain (69 jobs across the whole survey), job-level
+`continue-on-error` (42), reusable workflows (40), the smaller setup actions, local composite
+actions and third-party labels. Many core jobs have more than one of these, which is why only 7%
+plan today, and the survey did not count blockers per category, so the gain cannot be added up
+exactly. 40% (roughly 90-100 job definitions) means clearing most of these blockers for test, build
+and lint jobs, which is the substance of Phase 5; a lower bar could be met by a few special cases.
+As a checkpoint, the survey is re-run after items 2 and 3; if it shows less than 20%, the target is
+revised once, with the owner's agreement and the measured numbers written into this section, rather
+than quietly.
 
 A planner-runnable job is not a passing job: toolchains are verified at run time. That is why the
 exit condition also needs a real third project, end to end.
@@ -885,7 +995,7 @@ exit condition also needs a real third project, end to end.
 
 | Risk | Impact | Mitigation |
 |---|---|---|
-| Wider version acceptance hides a behaviour change in a newer action version | A job passes locally that fails hosted | Inputs as the safety net (section 14.4); unknown inputs reported; newest behaviour followed and noted |
+| Wider version acceptance (PR #17) hides a behaviour change in a newer action version | A job passes locally that fails hosted | Inputs as the safety net (section 14.4, Phase 5); unknown inputs reported; newest behaviour followed and noted |
 | Expanding reusable workflows and composite actions grows the importer's surface | Subtle semantic drift | Local files only; expansion recorded in the plan; unsupported for anything not literal |
 | Provisioning scripts install software on the user's PC | A broken or surprising distro | Script shown before running, `--apply` required, one disposable distro per project, official sources only |
 | Semantic drift from real Actions (shells, env, expression edge cases) | "Passes locally, fails hosted" | `unsupported` instead of guesses; compare with hosted CI before turning reporting on (adoption guide) |
@@ -899,18 +1009,41 @@ exit condition also needs a real third project, end to end.
 
 ### 20.2 Open questions for the owner
 
-1. **Phase 5 target.** Is 40% of Linux/Windows non-secret jobs (and 15 of 20 repositories) the right
-   bar, or should Phase 5 aim lower and ship sooner?
-2. **Third project.** Which repository should be the third adopter? A public one with a Rust or
+1. **Positioning against a self-hosted runner and act.** Section 3.1 sets out what the
+   alternatives do better and what only EasyCI does. Which role should EasyCI take?
+   - **(a) A focused local-verification layer for core CI jobs.** Run tests, builds and lint on any
+     local commit, before or after a push, with evidence and reporting; leave everything else to
+     GitHub. Smallest ongoing cost of re-implementing Actions semantics; keeps EasyCI's distinct
+     value (pre-push and agent runs, sealed evidence, explain). Accepts that some repositories'
+     core jobs will need hatches for a long time.
+   - **(b) Add a backend that hands unsupported jobs to a self-hosted runner or act.** Covers the
+     long tail (any action, reusable workflows from other repositories) without re-implementing it.
+     Brings back what EasyCI set out to avoid for those jobs: a registered runner and Actions kept
+     enabled (runner), or Docker and approximate images (act); and those jobs lose EasyCI's
+     guarantees (honest `unsupported`, sealed evidence of each step).
+   - **(c) Pursue broad Actions compatibility.** Keep implementing actions, keys and events until
+     most workflows run as written. Highest ongoing cost, a moving target as GitHub and popular
+     actions change, and it still cannot cover secrets or GitHub-only events.
+
+   What the data favours: about 60% of surveyed job definitions are core CI and about 37% are
+   GitHub-hosted by nature, which points to (a) as the scope where EasyCI's value is clearest, with
+   (b) as a possible later escape hatch rather than (c). Phase 5 as written serves (a) and does not
+   preclude (b). This is a decision for the owner.
+2. **Phase 5 target.** Is 40% of core CI job definitions on Linux and Windows (and 15 of 20
+   repositories with a runnable test job) the right bar, or should Phase 5 aim lower and ship
+   sooner?
+3. **Third project.** Which repository should be the third adopter? A public one with a Rust or
    Node matrix would exercise the most Phase 5 items.
-3. **Branch refs.** Should `@main`-style action refs be accepted like tags and SHAs, or reported
-   unsupported because they change under the project's feet?
-4. **Provisioning.** Should `easyci setup --provision --apply` be allowed to run the script, or
+4. **Branch refs.** PR #17 accepts any non-empty ref of a mapped action, branch refs (`@main`)
+   included. Should branch refs stay accepted, or be reported unsupported because they change under
+   the project's feet?
+5. **Provisioning.** Should `easyci setup --provision --apply` be allowed to run the script, or
    should it only ever be shown, with the owner running it by hand?
-5. **Secrets.** Should a step that reads `secrets.NAME` be satisfiable from a host variable the
+6. **Secrets.** Should a step that reads `secrets.NAME` be satisfiable from a host variable the
    project lists in `required_env` (masked, never stored), or stay unsupported as today?
-6. **Status references.** `docs/status.md` cites draft 2's section numbers 14 and 16; should it be
-   updated to 17 and 19 when this draft is approved?
+
+`docs/status.md` cites draft 2's section numbers 14 and 16; they become 17 and 19 and will be
+updated there separately.
 
 ### 20.3 Decisions taken
 
@@ -931,4 +1064,6 @@ exit condition also needs a real third project, end to end.
 | No GitHub App or Check Runs | Phase 4 | Owner's decision |
 | Second real PC check skipped | Phase 4 | Owner's decision; simulated instead |
 | `github.token` only by opt-in (`none` or `env`), never stored | After Phase 4 | For Ithax's `package` job |
+| Mapped actions accepted at any version tag or SHA pin | 2026-12 | PR #17; inputs checks follow in Phase 5 |
+| Jobs that are GitHub-hosted by nature stay on GitHub | Draft 3 | Section 14.6 |
 | Ithax reporting turned on | 2026-12 | Every code job matched GitHub on 62abe60 |
