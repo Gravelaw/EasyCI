@@ -210,7 +210,8 @@ jobs:
     cleanup_minutes: 10       # time limit for cleanup
     skip_steps: [3, "Upload coverage"]   # by 1-based index or by name
     evidence: [reports/**]    # copied into the run's evidence after the job
-    required_env: [MY_TOKEN]  # host variables passed through (and masked as *** in logs)
+    required_env: [MY_TOKEN]  # host variables passed through; masked as *** in logs only when the
+                              # name contains TOKEN, SECRET, PASSWORD or KEY
     toolchains: {node: ignore}           # do not check this setup-* version
     services: {postgres: {version: 16}}  # a private PostgreSQL for this job (wsl backend)
     env: {APP_DB: "${{ env.DATABASE_URL }}"}  # extra job variables, evaluated last

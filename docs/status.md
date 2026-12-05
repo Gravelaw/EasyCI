@@ -65,7 +65,8 @@ JuliaFlow PRs #65, #64 and #63 ran back to back without anyone watching, and eac
 
 - **No fork PRs and no GitHub secrets.** EasyCI runs your own code on your own PC. `secrets`, `vars`,
   `inputs`, `github.actor` and PR numbers are unsupported in expressions rather than read as empty.
-  `required_env` passes chosen host variables through, masked. `github.token` is empty or your own
+  `required_env` passes chosen host variables through; a value is masked in logs only when its
+  name contains TOKEN, SECRET, PASSWORD or KEY. `github.token` is empty or your own
   `GITHUB_TOKEN` only when `easyci.yml` says so (`github_token: none` or `env`).
 - **Windows host only.** Backends are `native` (Git Bash), `wsl:<distro>` and `podman:<distro>`.
   macOS and Linux hosts are not supported.

@@ -500,8 +500,8 @@ Top-level keys:
 
 Per-job keys: `skip`, `when: always|workflow`, `backend`, `command` (replaces every step),
 `timeout_minutes`, `stall_minutes`, `stall_action: mark|kill`, `skip_steps` (1-based indexes or
-names), `evidence` (globs copied into the evidence), `required_env` (host variables passed through
-and masked), `toolchains: {<tool>: ignore}`, `env` (extra job variables, evaluated last), `services:
+names), `evidence` (globs copied into the evidence), `required_env` (host variables passed through;
+each is masked in logs only when its name contains `TOKEN`, `SECRET`, `PASSWORD` or `KEY`), `toolchains: {<tool>: ignore}`, `env` (extra job variables, evaluated last), `services:
 {postgres: {version: N}}`, `setup` (runs as step 0; may write `$GITHUB_PATH` and `$GITHUB_ENV`; a
 failure fails the job), `cleanup` and `cleanup_minutes` (always run after the steps, never change
 the result), `on_kill` and `on_kill_minutes` (run only when EasyCI itself stops a step).
@@ -865,9 +865,12 @@ EasyCI never reads GitHub secrets, variables or tokens, and never asks for them.
 
 - `secrets.*`, `vars.*` and `inputs.*` stay unsupported. A job that needs a secret (a deploy, a
   coverage upload, a registry push) is skipped, has the step skipped, or is replaced by a command.
-- Two host values may be passed into a job, both by the project's explicit choice and both masked
-  in logs: variables named in `required_env` (the run refuses to start if one is missing), and the
-  host's `GITHUB_TOKEN` as `github.token` when `github_token: env` is set. `github_token: none`
+- Two kinds of host value may be passed into a job, both by the project's explicit choice:
+  variables named in `required_env` (a job whose variable is missing is marked unsupported,
+  `missing_env:<NAME>`), and the host's `GITHUB_TOKEN` as `github.token` when `github_token: env` is
+  set. The token is always masked in logs. A `required_env` value is masked in logs only when its name contains `TOKEN`, `SECRET`, `PASSWORD` or `KEY` (any case); values that look like GitHub tokens are masked whatever their name, so a
+  credential passed under another name (`DATABASE_URL`, `AWS_CREDENTIALS`) is printed if a step
+  prints it: name such variables accordingly. `github_token: none`
   makes `github.token` an empty string for scripts that only use it for rate limits. Without either
   setting, a job that reads `github.token` is unsupported.
 - The token is added by the supervisor at run time and is never stored in the plan or the
@@ -1037,7 +1040,7 @@ exit condition also needs a real third project, end to end.
 4. **Provisioning.** Should `easyci setup --provision --apply` be allowed to run the script, or
    should it only ever be shown, with the owner running it by hand?
 5. **Secrets.** Should a step that reads `secrets.NAME` be satisfiable from a host variable the
-   project lists in `required_env` (masked, never stored), or stay unsupported as today?
+   project lists in `required_env` (then always masked, whatever its name, and never stored), or stay unsupported as today?
 
 ### 20.3 Decisions taken
 
