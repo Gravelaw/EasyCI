@@ -11,7 +11,7 @@ What changed from draft 3:
 
 - **Positioning revised** (section 3.2). The owner rejected both handing unsupported jobs to another
   runner and limiting EasyCI to the jobs it already maps. EasyCI builds the missing GitHub Actions
-  capability itself (installed and managed by EasyCI, on open-source engines where they fit), so
+  capability itself (part of EasyCI; after the engine trial, a runtime EasyCI writes itself), so
   that it can run what a GitHub-hosted Linux or Windows runner runs, while staying beginner friendly.
 - **Phase 5 rewritten** (section 19.1): a trial to choose the action runtime's engine, then the
   runtime (JavaScript, composite and Docker actions), submodules, reusable workflows, job-level
@@ -21,6 +21,10 @@ What changed from draft 3:
 - **Security for downloaded action code** (section 11.1), **secrets from `required_env`** (section
   16.2), **two provisioning modes** (section 15.2), **branch refs accepted** (section 14.4).
 - **Open questions closed** and moved to the decisions table (section 20).
+- **Runtime engine chosen** (added after the trial, section 19.1 item 1): EasyCI writes its own
+  action runtime in Python, with GitHub's runner and act kept as references. Its specification is
+  a separate document, [RUNTIME.md](RUNTIME.md), and the trial is written up in
+  [docs/evaluations/action-runtime-engines.md](../evaluations/action-runtime-engines.md).
 
 Draft 3 added the compatibility contract, provisioning and secrets sections (14-16), built on a
 survey of 20 popular public repositories. Behaviour delivered by the merged PR #17 is marked
@@ -201,10 +205,10 @@ compromising on features."
   EasyCI providing the GitHub Actions runtime: JavaScript, composite and Docker actions,
   submodules, reusable workflows, the remaining job keys and expression contexts, and secrets the
   project chooses to provide (Phase 5, section 19.1).
-- **Provided by EasyCI, not necessarily written from scratch.** The action runtime is installed
-  and managed by EasyCI and is invisible to a beginner. It may be built on an open-source engine
-  where one fits (GitHub's own `actions/runner`, nektos/act, or a thin runtime in EasyCI); a short
-  time-boxed trial chooses the engine before the runtime work starts (section 19.1, item 1).
+- **Provided by EasyCI.** The action runtime is part of EasyCI and is invisible to a beginner.
+  It could have been built on an open-source engine (GitHub's own `actions/runner`, nektos/act);
+  a time-boxed trial compared them, and EasyCI writes its own runtime in Python, using those
+  engines as references (section 19.1, item 1, and [RUNTIME.md](RUNTIME.md)).
 - **Beginner friendly without compromising features.** Every new capability keeps EasyCI's plain
   language: `easyci doctor` and `easyci setup` explain and prepare what it needs, the dashboard and
   status sentence describe it, and anything EasyCI still cannot run is reported `unsupported` with
@@ -655,8 +659,8 @@ EasyCI does not judge them, but it limits where they run and records exactly wha
 | Download cache | Downloaded actions and reusable workflows are cached under `%EASYCI_HOME%` (for example `%EASYCI_HOME%\actions\<owner>\<repo>\<sha>\`), keyed by commit SHA and checked against their digest before use, never inside a repository |
 | Fork pull requests | Still never run (section 18) |
 
-The engine that runs the actions (section 19.1, item 1) must allow these safeguards. An engine that
-needed the Windows host, GitHub's secrets or an unrecorded download would not be adopted.
+EasyCI's own runtime ([RUNTIME.md](RUNTIME.md)) applies these safeguards. They were also a
+condition for adopting any engine in the trial (section 19.1, item 1).
 
 ## 12. Evidence and artifacts
 
@@ -1044,7 +1048,7 @@ so numpy's count is given for that item. Item 1 is a prerequisite for item 2.
 
 | # | Item | Jobs blocked today (survey / numpy) | Risk |
 |---|---|---|---|
-| 1 | Runtime engine trial | Prerequisite | Low: short and time-boxed |
+| 1 | Runtime engine trial | Prerequisite | Done 2026-12-05: EasyCI writes its own runtime |
 | 2 | General action runtime | Most action blockers: `dtolnay/rust-toolchain` 69, other setup and marketplace actions, composite and Docker actions / `upload-artifact/merge`, setup-uv's `activate-environment` | High |
 | 3 | Git submodules in checkout | Not counted / 58, and every numpy run today (section 11) | Medium |
 | 4 | Job-level `continue-on-error` | 42 / 6 | Low once designed |
@@ -1066,12 +1070,31 @@ short, time-boxed trial chooses the engine. Candidates, all MIT licensed (facts 
 
 The trial runs at least sindresorhus/got and one numpy Linux job through each viable option, and
 compares fidelity (the same verdict and outputs as GitHub), speed, fit with Windows and WSL, and
-maintenance risk. Its result and the chosen engine are written into this section; until then the
-engine is open question 1 (section 20.2). Whatever engine is chosen, EasyCI installs and manages it
-(`easyci setup` prepares it, `easyci doctor` checks it), runs it inside the job's backend under the
-supervisor, keeps its own plan, evidence and statuses, and applies the safeguards of section 11.1.
+maintenance risk.
 
-**2. General action runtime.** What it must do, whichever engine provides it:
+**Result (2026-12-05).** Both engines ran in host mode in a WSL distro made for the trial
+([docs/evaluations/action-runtime-engines.md](../evaluations/action-runtime-engines.md)). On got,
+GitHub's runner (through runner.server) passed all 3 jobs as GitHub does, while act failed the
+same 5 of about 3,700 tests in every job. On numpy's `smoke_test`, neither engine accepted
+`uses: $/...`, a syntax GitHub added recently that 5 of the 21 surveyed repositories already use
+(runner.server crashed on it); with a local `./` workaround both built numpy and ran its tests, and
+both failed the same way because the distro's Python headers did not match the Python that
+`setup-python` installed, a provisioning gap (section 15). runner.server applied numpy's branch
+filter as GitHub does; act did not.
+
+**Engine chosen: EasyCI's own runtime, in Python.** Both engines lag GitHub's syntax, the most
+faithful one depends on a single maintainer and .NET, and EasyCI already reads, plans and runs
+workflows, so what it lacks is executing actions. GitHub's runner is the reference implementation
+for the runtime's rules, runner.server is kept as a local way to observe it, and the trial's two
+projects become fidelity tests. The runtime is specified in [RUNTIME.md](RUNTIME.md): where its
+rules come from, the behaviour clauses, the conformance method (each clause checked against a run
+recorded on GitHub's hosted runners), the build order and the tech stack. EasyCI installs and
+manages what the runtime needs (`easyci setup` prepares it, `easyci doctor` checks it), runs actions
+inside the job's backend under the supervisor, keeps its own plan, evidence and statuses, and
+applies the safeguards of section 11.1.
+
+**2. General action runtime.** What it must do (detailed, with clause IDs and build order, in
+[RUNTIME.md](RUNTIME.md)):
 
 - **JavaScript actions.** Download the action at the ref the workflow names, resolve it to a commit
   SHA and record the SHA and a digest (section 11.1). Run its `runs.pre`, `runs.main` and
@@ -1097,11 +1120,11 @@ supervisor, keeps its own plan, evidence and statuses, and applies the safeguard
   provisioned distro instead of installing); a setup action EasyCI does not map runs as a real
   action. Whether a project may let mapped setup actions install for real is open question 4.
 
-Needs: the engine from item 1, Node runtimes in each backend, the local runtime service, and the
+Needs: the runtime of [RUNTIME.md](RUNTIME.md), Node runtimes in each backend, the local runtime service, and the
 action cache under `%EASYCI_HOME%`. Risk: high. It is the largest item; GitHub's runtime-service
 protocols are internal and change (artifacts moved to a new service in v4); Node versions are
-retired on GitHub's schedule. Mitigation: the trial, a survey re-run after each part, and verdicts
-compared with hosted CI on real projects.
+retired on GitHub's schedule. Mitigation: conformance tests recorded on GitHub (RUNTIME.md, section 6),
+a survey re-run after each part, and verdicts compared with hosted CI on real projects.
 
 **3. Git submodules in checkout** (`submodules: true` or `recursive`). A commit whose tree holds
 submodules is accepted instead of refused (section 11). Each submodule is cloned from the URL in
@@ -1217,7 +1240,7 @@ for the owner's OK (open question 5).
 |---|---|---|
 | Wider version acceptance (PR #17) hides a behaviour change in a newer action version | A job passes locally that fails hosted | Inputs as the safety net (section 14.4, Phase 5); unknown inputs reported; newest behaviour followed and noted |
 | Downloaded third-party action code (Phase 5) | Malicious or changed code runs on the PC | Section 11.1: runs in the job's backend, SHA and digest recorded, optional pin policy, no GitHub secrets, never fork pull requests |
-| The runtime engine is a small project or tracks internal GitHub protocols | Breakage when GitHub changes, or an abandoned dependency | Engine chosen by a trial that weighs maintenance risk (section 19.1, item 1); MIT licences allow EasyCI to take over code if needed |
+| EasyCI's own runtime must track GitHub's syntax and internal protocols | Breakage when GitHub changes | Clauses tied to conformance tests recorded on GitHub and re-recorded regularly; GitHub's runner as the reference (RUNTIME.md, sections 6 and 11) |
 | Expanding reusable workflows and composite actions grows the importer's surface | Subtle semantic drift | Expansion recorded in the plan; remote ones pinned and recorded; unsupported for anything EasyCI cannot evaluate |
 | Submodules are fetched over the network | A snapshot depends on other repositories being reachable | Commits verified against the gitlinks; recorded in evidence; clones cached |
 | Provisioning scripts install software on the user's PC | A broken or surprising distro | The developer chooses generate-only or generate-and-run; the latter only in a new distro EasyCI creates for the project; official sources only |
@@ -1236,8 +1259,10 @@ for the owner's OK (open question 5).
 Draft 3's five questions (target, third project, branch refs, provisioning, secrets) were answered
 on 2026-12-05 and are in section 20.3. Still open:
 
-1. **Which runtime engine** for the action runtime: GitHub's runner driven by runner.server,
-   nektos/act, or a thin runtime in EasyCI. Answered by the trial (section 19.1, item 1).
+1. **Conformance recordings on GitHub.** May the runtime's conformance workflows be added to this
+   repository's `.github/workflows/` (started only by hand, free on a public repository) and run on
+   GitHub's hosted runners to record the expected results (RUNTIME.md, section 6)? (Draft 4's first
+   question, the runtime engine, was answered by the trial and is in section 20.3.)
 2. **GitHub-only services and events.** Should EasyCI later emulate any of them (for example a local
    stand-in for code-scanning uploads), or do they stay on GitHub?
 3. **Arm runners.** Should `*-arm` jobs count in the Phase 5 denominator and run under emulation on
@@ -1246,6 +1271,9 @@ on 2026-12-05 and are in section 20.3. Still open:
    their toolchain through the runtime, as on GitHub, instead of verifying the provisioned distro?
 5. **numpy fork.** May EasyCI's work create Gravelaw/numpy as a fork, so statuses can be posted
    (section 19.2)?
+6. **Node for JavaScript actions.** Should `easyci setup` download official Node.js binaries into
+   each backend (checked against nodejs.org's published sums, after asking the user), or should
+   Node come only from the provisioning script of section 15.2 (RUNTIME.md, section 11)?
 
 ### 20.3 Decisions taken
 
@@ -1269,6 +1297,7 @@ on 2026-12-05 and are in section 20.3. Still open:
 | Mapped actions accepted at any version tag or SHA pin | 2026-12 | PR #17; inputs checks follow in Phase 5 |
 | Positioning revised: EasyCI builds the Actions capability itself (no hand-off to other runners); beginner friendly without compromising features | 2026-12-05 | Section 3.2; replaces draft 3's option (a) |
 | The runtime is installed and managed by EasyCI, on open-source engines where they fit; the engine is chosen by a time-boxed trial | 2026-12-05 | Section 19.1, item 1 |
+| Runtime engine: EasyCI writes its own action runtime in Python; GitHub's runner and act are references, not dependencies | 2026-12-05, after the trial | Section 19.1, item 1; [RUNTIME.md](RUNTIME.md). The owner asked for the runtime specification to be drafted on this basis |
 | Phase 5 target: 100% of core CI jobs on GitHub-hosted Linux and Windows runners that need no GitHub-only service | 2026-12-05 | Section 19.1; replaces draft 3's 40% (draft 3 open question 1) |
 | Third project: numpy/numpy; first milestone its core Linux test jobs | 2026-12-05 | Section 19.2 (draft 3 open question 2) |
 | Branch refs (`@main`) of mapped and core actions stay accepted; third-party actions may be held to a pin policy | 2026-12-05 | Sections 14.4 and 11.1 (draft 3 open question 3) |
