@@ -173,6 +173,22 @@ EasyCI sets `CI=true`, `EASYCI=1`, `EASYCI_RUN_ID`, `EASYCI_SHA`, `EASYCI_BASE`,
 `EASYCI_PROFILE` and the usual `GITHUB_*`/`RUNNER_*` variables. It does **not** set
 `GITHUB_ACTIONS`, because this is not GitHub Actions.
 
+### Coming: other actions (the action runtime)
+
+EasyCI is gaining its own runtime for JavaScript, composite and Docker actions
+([docs/spec/RUNTIME.md](spec/RUNTIME.md)). Until it runs them, the list above is what a workflow
+can use. One part can be prepared already: the Node.js 24 that JavaScript actions run on (GitHub
+runs every JavaScript action on Node 24 today), kept apart from any Node your project uses.
+
+```
+easyci setup --node            # for the backends the project's jobs use; asks before downloading
+easyci setup --node --backend wsl:my-distro --yes
+```
+
+It downloads the official build from nodejs.org (about 30 MB), checks it against the SHA256 sum
+nodejs.org publishes, and installs it in `/opt/easyci/node/` in a WSL distro or in
+`%EASYCI_HOME%\node\` for `native`. `easyci doctor --repo .` shows whether each backend has it.
+
 ## `easyci.yml`
 
 Optional. Lives at the repository root (or is passed with `--config`).
@@ -269,6 +285,10 @@ repository. Each run has its own folder `projects\<project>\runs\<run-id>\` with
 (state), `heartbeat.json` (rewritten every 10 seconds while the run is alive), `plan.json`,
 `report.json` (results and the reproducibility record), one folder per job with `log.txt` and
 artifacts, and `sha256.json`, written last, which seals the run.
+
+Actions EasyCI downloads are kept in `actions\<owner>\<repo>\<commit>\`, each with a
+`<commit>.json` next to it that records where it came from and a sha256 digest of its files; the
+digest is checked every time the action is used.
 
 ## When things go wrong
 
