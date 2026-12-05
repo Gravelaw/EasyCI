@@ -1113,8 +1113,11 @@ medium: network access during the snapshot, large clones, and private submodules
 credential; whether the `gh` login may be used for them is decided when a project needs it.
 
 **4. Job-level `continue-on-error`**, literal or from a matrix value. This needs a short design
-before code: on GitHub a failed job that is allowed to fail leaves the workflow green, its
-dependants see `needs.<job>.result == 'failure'`, and its own check shows as failed. EasyCI must
+before code: on GitHub a failed job that is allowed to fail leaves the workflow green, and its
+dependants see `needs.<job>.result == 'success'`, not `'failure'` (reported upstream in
+actions/toolkit#581), so `if: needs.<job>.result == 'success'` still runs them; its own job shows
+as failed in the run. Phase 5 first confirms this against a real GitHub run, because EasyCI must
+match it exactly. EasyCI must
 decide what the job's `easyci/<job>` context, the overall `easyci` context, the status sentence and
 the jobs that `need` it show, and say so in the plan.
 
