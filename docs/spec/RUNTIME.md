@@ -89,7 +89,7 @@ Components (Python modules, names provisional):
 
 | Component | Job |
 |---|---|
-| `actions/resolve.py` | Turn a `uses:` value into a commit SHA and a folder in the action cache (`%EASYCI_HOME%\actions\<owner>\<repo>\<sha>\`); record the ref, SHA and sha256 digest (product specification, section 11.1). Local and `$/` actions are read from the tested commit's snapshot, never downloaded |
+| `actions/resolve.py` | Turn a `uses:` value into a commit SHA and a folder in the action cache (`%EASYCI_HOME%\actions\<owner>\<repo>\<sha>\`); record the ref, SHA and sha256 digest (product specification, section 11.1). Local `./` actions are never downloaded: they are read from `GITHUB_WORKSPACE` when the step starts (RT-RES-2), because an earlier step may have checked out other code or created or changed the action. `$/` actions follow RT-RES-3 once it is recorded |
 | `actions/metadata.py` | Load and validate `action.yml` or `action.yaml` against GitHub's metadata schema; reject unknown `runs.using` values with a precise reason |
 | `actions/protocol.py` | Build a step's environment; read and apply the file commands after the step; parse workflow commands from its output; apply masks |
 | `actions/node.py` | Run a JavaScript action's `pre`, `main` and `post` with an EasyCI-provided Node |
@@ -97,9 +97,14 @@ Components (Python modules, names provisional):
 | `actions/docker.py` | Build or pull a Docker action's image and run it through the existing Podman backend |
 | `actions/service.py` | The per-run local runtime service (cache and artifacts) on 127.0.0.1 |
 
-**The plan stays complete.** Remote actions are resolved and their metadata read at plan time,
-so `easyci plan` can say before any run whether every step is supported, and composite actions are
-expanded into the plan. That keeps `explain` and the dashboard able to show exactly what will run.
+**The plan stays as complete as it can be.** Remote actions are resolved and their metadata read
+at plan time, so `easyci plan` can say before any run whether every step is supported, and remote
+composite actions are expanded into the plan. That keeps `explain` and the dashboard able to show
+exactly what will run. A local `./` action can only be known for certain when its step starts, so
+the plan shows what the tested commit's copy would do, marked as a preview, and the runtime loads
+the action's metadata again from the workspace at run time. If it differs from the preview (or the
+action did not exist at plan time), the run follows the workspace copy, as GitHub does, and the
+evidence records both.
 
 ## 5. Behaviour clauses (first set, all *draft*)
 
@@ -186,9 +191,13 @@ its code is merged.
   runner does so. *Source: actions/runner; recording pending.* (In the survey, one action used in 4
   jobs still names `node16`.)
 - **RT-NODE-3.** `runs.pre` MUST run at the start of the job, before the first step, for each
-  step that uses such an action, in step order, under `runs.pre-if` (default `always()`).
+  step that uses such an action, in step order, under `runs.pre-if` (default `always()`). Local
+  (`./`) actions are the exception: GitHub does not support `runs.pre` for them, so their `pre`
+  MUST NOT run (whether `$/` actions count as local here is part of the RT-RES-3 recording).
   `runs.post` MUST run after the job's last step, in reverse step order, under `runs.post-if`
-  (default `always()`). *Source: docs, metadata syntax; actions/runner.*
+  (default `always()`). *Source: docs, metadata syntax ("`runs.pre` is not supported for local
+  actions"); actions/runner. The conformance test covers a remote and a local action that both
+  declare `pre`.*
 - **RT-NODE-4.** A non-zero exit code of `main` fails the step; `continue-on-error` and `if:`
   apply as for any step. *Source: docs.*
 
