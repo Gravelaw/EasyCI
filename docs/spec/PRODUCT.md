@@ -1,133 +1,178 @@
-# EasyCI product specification (draft 2)
+# EasyCI product specification (draft 3)
 
-Date: 2026-11-07. Status: reviewed draft, awaiting the owner's approval. Drafted with a Fable
-design agent, then reviewed against the code it cites. Inputs: the EasyCI audit and landscape
-research note (2026-11-07), the existing Jenkins scaffold in this repository, and JuliaFlow's
-`.github/workflows/ci.yml`, `scripts/ci/workflows.json` and `scripts/ci/wsl.mjs` (read only).
+Date: 2026-12-05. Status: draft, awaiting the owner's approval. Draft 2 (2026-11-07) was the build
+specification for the MVP and Phases 1-4. All of it has been built; [docs/status.md](../status.md)
+records what was delivered and how each exit check was met. This draft describes EasyCI as it is
+today and sets the direction for what comes next. Where draft 2 and the code disagreed, the code
+was taken as the truth and this text follows it.
 
-EasyCI is a local-first CI/CD tool for one developer on one Windows PC. It reads the GitHub
-Actions workflows a project already has, runs them on the machine the developer already owns
-(inside WSL or directly on Windows), keeps every run alive and watched by a detached supervisor
-until it ends, writes tamper-evident evidence to disk, and posts the result back onto the commit
-on GitHub so pull requests show green or red checks again. It is a single Python command,
-`easyci`, that an AI coding agent can drive through JSON and that a non-programmer can drive
-through plain sentences.
+What changed from draft 2:
+
+- **Scope.** EasyCI is now described as a tool for any GitHub Actions repository on a Windows PC,
+  not as a JuliaFlow runner. JuliaFlow is the origin story and the first adopter; Ithax is the
+  second.
+- **Delivered behaviour.** Sections 5-13 now describe what the code does: the wider expression
+  language, matrices, local caches, artifacts between jobs, `setup:`/`cleanup:` hooks, services,
+  the Podman backend (instead of Docker), `github_token`, `easyci register`, the dashboard, `watch`,
+  the MCP server, PR comments, `target_url` and machine labels.
+- **Three new sections.** A compatibility contract (section 14), environment provisioning
+  (section 15) and runner-label mapping with a secrets policy (section 16), built on a survey of 20
+  popular public repositories run on 2026-12-05.
+- **Roadmap.** The MVP and Phases 1-4 are marked delivered. Phase 5, "Broad compatibility", is new
+  and has a measurable exit condition.
+- **Numbering.** Sections 1-13 keep their numbers and the MVP acceptance criteria keep theirs
+  (1-18), so references in code and tests stay valid. Draft 2's sections 14 (MVP acceptance) and 16
+  (roadmap), which `docs/status.md` cites, are now sections 17 and 19.
+
+EasyCI is a local-first CI tool for a developer, or a small team, with a Windows PC. It reads the
+GitHub Actions workflows a repository already has, runs them on that PC (inside WSL, directly on
+Windows, or in Podman containers inside WSL), keeps every run alive under a detached supervisor
+until it ends, writes tamper-evident evidence to disk, and posts the result back onto the commit on
+GitHub, so pull requests show green or red checks. It is a single Python command, `easyci`, that an
+AI coding agent can drive through JSON or MCP and that a non-programmer can drive through a Desktop
+launcher, a local web page and plain sentences.
 
 ---
 
 ## 1. The problem
 
-JuliaFlow/LowcodeML is a private GitHub repository whose hosted Actions jobs stopped starting the
-moment the monthly minute quota ran out, because the spending limit is zero. A PR profile for
-this project costs roughly two to four runner-hours per push (web ~15 min, Julia 30-60 min cold,
-release gate 60-180 min), so the free quota of a private repo lasts about a week. The owner
-switched to running the suite locally and now has two half-solutions:
+Hosted CI is metered. A private repository on GitHub's free plan gets a monthly allowance of runner
+minutes; once it is used up, jobs stop starting until the next month unless someone raises the
+spending limit. Projects with long test suites (data science, compiled languages, desktop
+packaging, end-to-end browser tests) can use a month's allowance in a week. Raising the limit means
+paying to wait on someone else's machine, while the developer's own PC, which is often faster and
+already has the toolchains, sits idle.
 
-1. A Jenkins scaffold in this repository. It is carefully hardened, but it cannot currently
-   start on this PC (Docker Desktop is broken, Java is absent), and even when it did run, every
-   build needed a person to create a snapshot, paste a 64-character hash into a form and click
-   approve. The JuliaFlow adapter has never executed. Nothing reports back to GitHub.
-2. JuliaFlow's own WSL runner (`scripts/ci/wsl.mjs`). It works technically and has achieved one
-   full cold PR pass, but it dies whenever the terminal, tool session or scheduled task that
-   launched it ends (Windows `0xC000013A` control-C exits), leaving `summary.json` stuck at
-   `running` forever. It has no heartbeat, no stall detection, no queue, hardcodes one distro
-   and one project, duplicates the workflow definition in `workflows.json`, and never reports to
-   GitHub, so PRs show only skipped jobs. A run is stuck in `running` right now.
+Running the tests locally is the obvious answer, and most developers already do it by hand. What is
+lost is everything that makes CI useful beyond "the tests pass on my machine": a run that is not
+tied to a terminal, a clean copy of an exact commit, a record that can be checked later, and, above
+all, a mark on the commit that a pull request reviewer (human or AI) can see. Self-hosted runners
+and Actions emulators exist (section 3), but each brings a server, a registration secret, Docker,
+or a second copy of the workflow.
 
-The root causes the product must remove are: (a) runner lifetime tied to the caller's session;
-(b) no supervisor that notices stuck or orphaned runs; (c) a second hand-maintained copy of the
-workflow; (d) results invisible on GitHub; (e) everything hardcoded to one project and distro;
-and (f) a tooling surface (Docker, Java, Jenkins admin, JCasC, Groovy) that neither an AI agent
-nor a non-DevOps person can operate.
+EasyCI's problem statement is therefore general: **run a repository's own GitHub Actions workflows
+on the developer's Windows PC, unattended and honestly, and report the result on the commit as if
+CI had run it.**
+
+### 1.1 Origin: JuliaFlow
+
+EasyCI was built for JuliaFlow (Gravelaw/LowcodeMLtoolkit.jl), a private repository whose hosted
+jobs stopped starting when its monthly minutes ran out with a spending limit of zero. One pull
+request cost two to four runner-hours (web about 15 minutes, Julia 30-60 minutes cold, a release
+gate 60-180 minutes). Before EasyCI, the owner had two half-solutions:
+
+1. A hardened Jenkins scaffold that could not start on the PC (broken Docker Desktop, no Java) and
+   needed a person to paste a 64-character hash for every build.
+2. JuliaFlow's own WSL runner script, which worked but died whenever the terminal or agent session
+   that launched it ended, left runs stuck at `running`, kept a second hand-maintained copy of the
+   workflow, and never reported to GitHub.
+
+The root causes EasyCI was built to remove remain its design rules: (a) a run's lifetime must not
+depend on the caller's session; (b) a supervisor must notice stuck or orphaned runs; (c) there must
+be no second copy of the workflow; (d) results must be visible on GitHub; (e) nothing may be
+hardcoded to one project or distro; (f) the tooling must be operable by an AI agent and by someone
+who is not a DevOps specialist.
+
+JuliaFlow now runs every job from its own workflow steps through EasyCI, and its own runner script
+has been retired (Gravelaw/LowcodeMLtoolkit.jl#69).
+
+### 1.2 Second adopter: Ithax
+
+Ithax (Gravelaw/Ithax: Python, a TypeScript interface and a Tauri desktop shell) was onboarded in
+November 2026 without changing its workflow. All six of its code jobs gave the same verdict as
+GitHub on the same commit, and reporting is now on. Onboarding showed where the real cost of
+adopting EasyCI lies: not in the workflow import, but in preparing a Linux environment with the
+right toolchains (section 15).
+
+### 1.3 How far the general claim holds today
+
+A read-only survey on 2026-12-05 ran EasyCI's planner, unchanged and without any `easyci.yml`, over
+the workflows of 20 popular public repositories (requests, flask, fastapi, pytest, scikit-learn,
+ruff, express, axios, vite, got, tokio, ripgrep, gin, cobra, junit5, spring-petclinic,
+Newtonsoft.Json, DataFrames.jl, rails, laravel): 559 jobs in total. As they stand, 11 jobs (2%)
+would run. If any version or commit-SHA pin of the core actions were accepted, 63 (11%) would. The
+blockers are listed in section 14.4. The product is sound for repositories shaped like JuliaFlow and
+Ithax; it is not yet a general tool. Phase 5 (section 19) is the plan to close that gap.
 
 ## 2. Target users and personas
 
 | Persona | Who | What they need from EasyCI | What they must never need |
 |---|---|---|---|
-| **The agent** (Claude Code, Codex) | Writes code in the repo, pushes a branch, wants to know whether checks pass before asking the owner to merge | A CLI with `--json` on every command, stable exit codes, a run id it can poll, a plain-language failure summary it can quote, and the guarantee that a run it started keeps going after its session ends | Knowledge of Jenkins, Docker, WSL internals; interactive prompts; secrets |
-| **The owner** (Akshay, today) | Builds JuliaFlow, not DevOps-literate, one Windows 11 Home PC with WSL2 | A "run my checks" button or one command; a status sentence in English ("Your tests are running: step 3 of 8, 12 minutes so far"); `easyci doctor` that says exactly what is wrong and how to fix it; green/red marks on the PR | Editing YAML, reading stack traces, administering a server |
-| **The small team** (later, 2-5 people) | Same repo, maybe a second machine | Shared conventions in `easyci.yml`, the same evidence format on every machine, statuses that say which machine ran what | A central server they have to host and secure |
+| **The agent** (Claude Code, Codex, other coding agents) | Writes code, pushes a branch, wants to know whether checks pass before asking a person to merge | `--json` on every command or the MCP tools, stable exit codes, a run id to poll, a failure summary it can quote, and a run that keeps going after its session ends | Knowledge of WSL internals, interactive prompts, secrets |
+| **The owner** | A developer with a Windows 10/11 PC and WSL2 who maintains one or more GitHub repositories and is not a DevOps specialist | One button or one command; a status sentence in English; `easyci doctor` saying what is wrong and how to fix it; green or red marks on the pull request | Editing YAML beyond a short `easyci.yml`, reading stack traces, administering a server |
+| **The small team** (2-5 people) | Several people or PCs reporting on the same repository | Shared settings in `easyci.yml`, per-PC settings outside the repository, statuses that say which machine ran what | A central server they have to host and secure |
 
-The agent persona is primary for the MVP: it is the user that actually types the commands
-today. The owner persona drives the second phase (wizard, launcher, dashboard). The team
-persona only constrains design choices (nothing machine-specific in the repo, honest platform
-labels), it does not get features in the MVP.
+The agent remains the primary user: it types most commands. The owner is served by the setup
+command, launchers and dashboard. The team persona is served by machine labels and the team guide
+([docs/guide/team.md](../guide/team.md)) and otherwise constrains design (nothing machine-specific
+in the repository).
 
 ## 3. Positioning: why not an existing tool
 
-The research note compared the landscape on 2026-11-07. Summary of why each option is not the
-answer for this owner, and what EasyCI borrows from it:
+The landscape was compared on 2026-11-07. The conclusions still hold:
 
-| Option | Why not, for this owner | What EasyCI takes from it |
+| Option | Why not, for this kind of user | What EasyCI takes from it |
 |---|---|---|
-| **GitHub-hosted runners** | Private repo, 2-4 runner-hours per push, $0 spending limit: jobs silently never start. Even with a limit raised, $7-15/week for a solo project is money spent to wait on someone else's machine | The workflow YAML itself; the commit-status contract |
-| **Self-hosted `actions/runner`** | Runs the real YAML, but the runner service must stay online, needs a registration token (a new secret), runs fork-PR code on the PC if misconfigured, and GitHub has already proposed (then postponed) a per-minute fee on self-hosted minutes for private repos. The control plane is still GitHub's; a future billing change breaks it again | Run the real YAML, not a copy |
-| **nektos/act** | Needs Docker (broken here); images are approximations; services differ; recent CVE in its cache server. Good for "does my YAML parse", not a trustworthy gate | Read `.github/workflows` directly |
-| **Jenkins** (the current scaffold) | Most powerful, but a Java controller, plugin upkeep, Groovy, an admin UI, and manual hash-pasting. Cannot run on this PC today. Not agent- or beginner-friendly. See section 4 | Commit-pinned snapshots, tree identity, sha256 inventories, fail-closed locks, never-overwrite promotion, localhost-only |
-| **Woodpecker / Drone** | Server plus agents, container-native, need Docker and a forge webhook reaching the PC (public exposure). Drone CE is stagnant | Simple YAML pipeline model |
-| **Gitea / Forgejo Actions** | Actions-compatible YAML, but requires hosting a forge and its act-based runner is Linux-container focused | Compatibility target for the YAML subset |
-| **Dagger / Earthly** | Pipelines-as-code on a container engine; need Docker/Podman; neither schedules nor reports. Earthly's company wound down in 2025 | Nothing in the MVP; Dagger is a possible Phase 4 backend |
-| **Buildkite** | Good hybrid (your agents, their control plane) but a paid per-user SaaS | The agent/control-plane split, kept local |
-| **pre-commit / lefthook** | Seconds-long hooks; cannot run three-hour suites | Complementary; EasyCI does not replace them |
-| **DVC / MLflow / CML** | Data and experiment tooling, not a CI engine | `easyci-metrics.json`, artifact store outside Git, data hashes in the reproducibility record |
+| **GitHub-hosted runners** | Metered minutes; with a zero spending limit jobs silently never start, and with a raised one the cost is paid to wait on someone else's machine | The workflow YAML itself; the commit-status contract |
+| **Self-hosted `actions/runner`** | Runs the real YAML, but needs an always-online service, a registration token, care to keep fork PRs off the PC, and GitHub stays the control plane (and has proposed charging for self-hosted minutes on private repositories) | Run the real YAML, not a copy |
+| **nektos/act** | Needs Docker; images approximate the hosted runners; good for "does my YAML parse", not a trustworthy gate; reports nothing to GitHub | Read `.github/workflows` directly |
+| **Jenkins** | A Java controller, plugins, Groovy and an admin UI for one person; see section 4 | Commit-pinned snapshots, sha256 inventories, fail-closed locks, never-overwrite promotion, localhost-only |
+| **Woodpecker / Drone** | A server plus agents, Docker, and a forge webhook reaching the PC | A simple pipeline model |
+| **Gitea / Forgejo Actions** | Actions-compatible YAML, but requires hosting a forge | Compatibility target for the YAML subset |
+| **Dagger / Earthly** | Pipelines in their own SDK or format on a container engine; neither reads Actions YAML nor reports. See `docs/evaluations/container-backends.md` | Nothing; a job can delegate to `dagger call` through `command:` |
+| **Buildkite** | Your agents, their paid control plane | The agent/control-plane split, kept local |
+| **pre-commit / lefthook** | Seconds-long hooks, not hour-long suites | Complementary |
+| **DVC / MLflow / CML** | Data and experiment tooling, not CI | `easyci-metrics.json`, an artifact store outside Git, data hashes in the reproducibility record |
 
-EasyCI's position: **the control plane is a file tree on your own disk, the engine is one Python
-process, the workflow definition is the one GitHub already reads, and the only external contact
-is posting a status on your own commit through the `gh` login you already have.** No server, no
-new secret, no inbound network, no Docker requirement.
+EasyCI's position: **the control plane is a folder on your own disk, the engine is one Python
+process per run, the workflow definition is the one GitHub already reads, and the only external
+contact is posting statuses (and optionally one comment) on your own commit through the `gh` login
+you already have.** No server, no new secret, no inbound network, no Docker.
 
-## 4. Decision: Jenkins comes off the critical path
+## 4. Decision: Jenkins off the critical path (done)
 
-**Decision: replace, not keep.** The Jenkins scaffold is frozen as legacy; EasyCI is a new,
-small engine. The scaffold is not deleted: in Phase 1 it moves to `legacy/jenkins/` with its
-tests and evidence, its README gets a one-paragraph status note, and nothing in it is maintained
-further.
-
-Reasons:
-
-1. It cannot run here. The controller needs Docker Desktop (broken, reinstall blocked) and the
-   JuliaFlow agent needs Java 21 on Windows (absent). The JuliaFlow adapter has never executed.
-2. The operating model is manual by design: snapshot, hash, paste, approve. That is the opposite
-   of what an agent needs (start, poll, read JSON) and of what a non-programmer needs (one button).
-3. Operating cost. 37 pinned plugins plus 57 unreviewed ones, JCasC, matrix auth, Groovy sandbox,
-   compose files, lock files: all of it is surface area for one person who does not want to be a
-   Jenkins admin.
-4. Jenkins adds nothing EasyCI needs for one machine. Its strengths (fleets of agents, plugin
-   ecosystem, pipeline DSL) are not on the requirements list. Its weaknesses (JVM, UI-first,
-   state inside the controller) are exactly the pain.
-
-What survives, as design rules rather than code: commit-pinned git-bundle snapshots with a
-verified tree id; a sha256 inventory written last over every evidence file; a fail-closed
-directory lock for exclusive operations; promotion that never overwrites; no arbitrary command
-from untrusted parameters; localhost-only exposure for anything that listens. `scripts/ci.py`'s
-`ingest`/`prepare` logic is the reference for the snapshot step and will be re-implemented inside
-the engine, with credit, not imported.
+Draft 2 decided to replace the Jenkins scaffold rather than keep it. That was done in Phase 1: the
+scaffold lives under `legacy/jenkins/` with a status note, its tests are outside the default suite,
+and it is not maintained. Its ideas survive as design rules in EasyCI: commit-pinned git-bundle
+snapshots with a verified tree id; a sha256 inventory written last; a fail-closed directory lock;
+promotion that never overwrites; no command taken from untrusted parameters; localhost-only
+listening.
 
 ## 5. Architecture
 
 ### 5.1 Components
 
-EasyCI is one Python package (`easyci/`, Python 3.11+, stdlib plus PyYAML) exposing one console
-script. Internally:
+EasyCI is one Python package (`easyci/`, Python 3.11 or newer, standard library plus PyYAML) with
+one console script.
 
 | Component | Responsibility |
 |---|---|
-| **CLI** (`easyci/cli.py`) | Parses commands, prints plain text or `--json`, maps outcomes to exit codes. Never does long work itself |
-| **Importer** (`easyci/workflow.py`) | Reads `.github/workflows/*.yml` plus optional `easyci.yml`, produces a *plan*: ordered jobs, resolved steps, backend per job, and a list of anything unsupported |
-| **Supervisor** (`easyci/supervisor.py`) | A detached process, one per run. Takes the queue lock, snapshots the commit, executes jobs through a backend, streams logs, heartbeats, enforces timeouts and stall limits, reports to GitHub, finalises evidence. The only process that writes `run.json` |
-| **Backends** (`easyci/backends/{wsl,native,docker}.py`) | Turn "run this script with this env in this directory" into a process on a platform; probe toolchain versions; kill a process tree; translate paths |
-| **Reporter** (`easyci/github.py`) | Posts commit statuses via `gh api`; idempotent; queues failures for `easyci report` to retry |
-| **Store** (`easyci/store.py`) | On-disk layout, run ids, queue lock, stale-run reaper, sha256 inventory, retention |
-| **Explainer** (`easyci/explain.py`) | Turns a finished run into a plain-language summary by reading the last failing step's tail and known error patterns |
+| **CLI** (`cli.py`) | Parses commands, prints plain text or `--json`, maps outcomes to exit codes. Never does long work itself |
+| **Importer** (`workflow.py`, `expr.py`) | Reads `.github/workflows/*.yml` and `easyci.yml`, evaluates triggers, expands matrices and produces a *plan*: ordered jobs, mapped steps, a backend per job, and the exact reason for anything unsupported |
+| **Snapshot** (`snapshot.py`) | Bundles the tested commit and its base, verifies the tree id, clones it cleanly with hardened Git settings |
+| **Launcher** (`launch.py`, `_launch.py`) | Starts the supervisor detached from the caller, with a Task Scheduler fallback (section 5.3) |
+| **Supervisor** (`supervisor.py`) | One detached process per run: queue lock, snapshot, jobs through a backend, logs, heartbeat, timeouts, stalls, caches, artifacts, services, reporting, evidence. The only writer of `run.json` |
+| **Backends** (`backends/native.py`, `wsl.py`, `podman.py`) | Turn "run this script with this environment in this folder" into a process; probe toolchains; kill process trees; translate paths (section 9) |
+| **Cache** (`cache.py`) | Local `actions/cache` store with size limits |
+| **Reporter** (`github.py`) | Commit statuses and the optional PR comment through `gh api`; idempotent; retried by `easyci report` |
+| **Store** (`store.py`) | On-disk layout, run ids, queue lock, reaper, inventories, retention, artifact store, data hashes |
+| **Explainer** (`explain.py`) | Status sentences and failure summaries in plain English |
+| **Doctor** (`doctor.py`) | Host and repository checks, each with a fix sentence |
+| **Onboarding** (`onboard.py`) | `easyci setup`: detects stacks, picks a backend, writes a starter workflow and `easyci.yml` on request |
+| **Dashboard** (`dashboard.py`) | A local web page on 127.0.0.1: runs, live log, Run checks and Cancel |
+| **Watch** (`watch.py`) | Polls GitHub for new heads of the user's own open pull requests and queues runs |
+| **MCP server** (`mcp.py`) | The same operations as tools for AI agents over stdio |
+| **Promotion** (`promote.py`) | Copies a passed run's artifact into a never-overwritten release folder with a receipt |
 
-There is no daemon. Each `easyci` invocation is short-lived except the supervisor, which lives
-exactly as long as its run.
+There is no daemon. Every `easyci` command is short-lived except the supervisor, which lives
+exactly as long as its run, and the dashboard and `watch`, which run only while the user keeps them
+open.
 
 ### 5.2 Run lifecycle
 
-A run is created by `easyci run`. The CLI writes `request.json`, spawns the supervisor detached,
-waits up to five seconds for the first heartbeat, and returns the run id. Everything after that
-is the supervisor's.
+A run is created by `easyci run` (or the dashboard, launcher, `watch` or MCP). The CLI writes
+`request.json`, spawns the supervisor detached, waits briefly for the first heartbeat and returns
+the run id.
 
 ```
                  easyci run
@@ -147,605 +192,743 @@ is the supervisor's.
                                                            is reaped to: interrupted
 ```
 
-| State | Meaning | Who sets it |
-|---|---|---|
-| `queued` | Request written; waiting for the queue lock | CLI (initial), supervisor while waiting |
-| `preparing` | Lock held; bundling the commit, cloning the clean workspace, probing toolchains | Supervisor |
-| `running` | At least one job executing. Sub-fields: current job, current step, `stalled: true/false` | Supervisor |
-| `passed` | Every selected job passed | Supervisor |
-| `failed` | At least one job's step exited non-zero (or a stall was killed) | Supervisor |
-| `unsupported` | The plan contained something EasyCI cannot honestly run and no override covers it. Nothing was executed for that job | Supervisor (or CLI, before spawning, if the whole plan is unsupported) |
-| `timed_out` | A job exceeded its `timeout-minutes`; process tree killed | Supervisor |
-| `cancelled` | `easyci cancel` was called; process tree killed | Supervisor, on request from CLI |
-| `interrupted` | Supervisor died (power loss, `taskkill`, crash). Set by the reaper, never by the supervisor | Any later CLI invocation (reaper) |
+| State | Meaning |
+|---|---|
+| `queued` | Waiting for the machine's queue lock |
+| `preparing` | Lock held; bundling, cloning, probing toolchains; or waiting for a project's `busy_paths` |
+| `running` | Jobs executing; sub-fields name the current job and step and whether it is `stalled` |
+| `passed` | Every selected job passed |
+| `failed` | A step failed, or a stalled job was killed |
+| `unsupported` | The plan contained something EasyCI cannot honestly run; nothing of that job ran |
+| `timed_out` | A job exceeded its time limit; its process tree was killed |
+| `cancelled` | `easyci cancel` (or the dashboard) stopped it |
+| `interrupted` | The supervisor died; set by the reaper in a later command |
 
-Terminal states are the last six. A run in a terminal state is never modified again except for
-`report.json.github` (status reporting retries) and `sha256.json` (written once, last).
-
-`stalled` is a flag on `running`, not a state. A job is stalled when it has produced no output
-for `stall_minutes` (default 20). The default action is to mark and keep waiting; the hard
-`timeout-minutes` is what kills. A project can set `stall_action: kill` per job, in which case the
-job ends `failed` with reason `stalled`.
-
-Heartbeat: the supervisor rewrites `heartbeat.json` (`{"at", "pid", "phase", "job", "step"}`)
-every 10 seconds. A heartbeat older than 60 seconds whose `pid` is not alive means the run is
-orphaned. The reaper runs at the start of every CLI command (and in `easyci status`), marks such
-runs `interrupted`, posts `error` statuses for their pending GitHub contexts, and releases the
-queue lock if that run held it. A run is therefore never left at `running` for longer than one
-CLI invocation after its supervisor dies.
-
-Queue: one run at a time per machine (the PC has one set of CPUs and one WSL). The lock is a
-directory `queue.lock/` containing `owner.json` (run id, pid, taken-at). `mkdir` is the atomic
-primitive, as in `ci.py`. A second `easyci run` either waits in `queued` (default) or exits
-immediately with code 5 (`--no-queue`). Queued runs start in the order they were created.
-
-Sleep prevention: while a run is `preparing` or `running`, the supervisor holds
-`SetThreadExecutionState(ES_SYSTEM_REQUIRED | ES_CONTINUOUS)` so Windows does not sleep in the
-middle of a three-hour job. Display sleep is not prevented.
+The rules from draft 2 are unchanged and delivered: terminal runs are never modified except for
+GitHub reporting retries; `stalled` is a flag, not a state (default `stall_minutes` 20, default
+action `mark`); the heartbeat is rewritten every 10 seconds and a run whose heartbeat is older than
+60 seconds with a dead supervisor is reaped at the start of the next command; one run uses the
+machine at a time, others wait in order (or exit 5 with `--no-queue`); Windows is kept awake while
+a run is live. Jobs within a run execute one after another in `needs:` order.
 
 ### 5.3 Supervisor detachment on Windows
 
-This is the single most important mechanism and the one the JuliaFlow runner got wrong. The
-supervisor must survive: the launching console closing; the Claude Code or Codex session that ran
-the command ending; the parent `python` or `node` process being killed; a Task Scheduler task
-ending. Rules:
-
-1. Spawn with `creationflags = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP |
-   CREATE_BREAKAWAY_FROM_JOB`, `close_fds=True`, stdin/stdout/stderr redirected to files under the
-   run directory. No console means no `CTRL_CLOSE_EVENT`, which is what produced the
-   `0xC000013A` exits.
-2. If breakaway is refused (the parent is inside a Job object that forbids it, which some agent
-   harnesses do), fall back to launching through `schtasks /create /sc once /st <now+1min> /f`
-   with no execution time limit and `/ru` the current user, then `schtasks /run`. The CLI reports
-   which launch path was used in `run.json.launch`.
-3. The supervisor installs a console control handler that ignores `CTRL_C`/`CTRL_BREAK`, and
-   handles cancellation only through the `cancel` file in its run directory.
-4. The supervisor re-execs itself with `-I` (isolated mode) and an explicit interpreter path so
-   it does not depend on the caller's environment, cwd or `PYTHONPATH`.
-5. Acceptance is literal: close the terminal that launched the run; the heartbeat must keep
-   updating (criterion 3 in section 14).
+The supervisor survives the closing of the console, the end of the agent session, the killing of
+the parent process and the end of a scheduled task. It is spawned with `DETACHED_PROCESS |
+CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB`, its standard streams go to files in the run
+folder, and when the caller sits in a Job object that forbids breakaway, it is started through a
+one-off Task Scheduler task instead. The launch path is recorded in `run.json.launch`. It ignores
+console control events and is cancelled only through a `cancel` file. Acceptance criterion 3
+tests this against a real closed console and a session that kills its Job object.
 
 ### 5.4 On-disk layout
 
-Everything lives under `EASYCI_HOME`, default `%USERPROFILE%\EasyCI` (visible in Explorer,
-outside every repository, as `ci.py` insisted). Evidence is never written inside the source repo.
+Everything lives under `EASYCI_HOME`, default `%USERPROFILE%\EasyCI` (visible in Explorer), never
+inside a repository.
 
 ```
 %USERPROFILE%\EasyCI\
-  config.yml                      global defaults (backend, reporting on/off, retention)
-  easyci.log                      engine log (CLI + supervisors, rotated at 10 MB)
+  config.yml                      this PC's settings: backend, machine_name, machine_label,
+                                  dashboard_url, cache_limit_gb, retention
+  easyci.log                      engine log
   queue.lock\owner.json           present only while a run holds the machine
-  projects\<slug>\                slug = repo dir name + 6 hex of its absolute path
-    project.json                  repo path, remote, default branch, last import summary
-    runs\<run-id>\                run-id = YYYYMMDD-HHMMSS-xxxx (sortable, typeable)
-      request.json                what was asked: commit, base, profile/event, backend, options
-      run.json                    authoritative state (section 5.2); rewritten atomically
-      heartbeat.json              rewritten every 10 s while live
-      supervisor.pid / supervisor.out / supervisor.err
-      cancel                      created by `easyci cancel`; supervisor polls it
-      source.bundle               commit-pinned bundle (commit + base); tree id in run.json
-      plan.json                   the imported plan, including every mapping decision
-      workspace\                  clean clone for native backend (deleted after run unless --keep)
-      jobs\<job>\
-        job.json                  status, timestamps, steps[], exit codes, reason
-        log.txt                   combined stdout/stderr with step markers, redacted
-        artifacts\<name>\         from upload-artifact or easyci.yml `evidence:` globs
-        metrics.json              copy of easyci-metrics.json if the job wrote one
-      report.json                 final summary: result, durations, toolchains, lockfile hashes,
-                                  github statuses posted, reproducibility record
-      sha256.json                 inventory of every file above, written last; run is sealed
-  cache\<backend>\                opt-in per-backend caches (Phase 2)
-  artifacts\<project>\<run-id>\   large artifact store (Phase 3)
+  cache\<project>\                actions/cache store for native jobs (WSL jobs: ~/.easyci/cache/<project>)
+  artifacts\<project>\<run>\...   artifacts over artifact_threshold_mb, with a pointer in the run
+  projects\<slug>\
+    project.json                  repo path, remote, registered config and profile
+    runs\<run-id>\                run-id = YYYYMMDD-HHMMSS-xxxx
+      request.json  run.json  heartbeat.json  plan.json  report.json
+      source.bundle               the tested commit and its base
+      jobs\<job>\                 job.json, log.txt (redacted), artifacts\, metrics.json
+      sha256.json                 inventory of every file, written last; the run is sealed
 ```
 
-For the `wsl` backend the clean clone lives *inside the distro's own filesystem*
-(`~/.easyci/work/<run-id>/`), not under `/mnt/d/...`. npm and Julia on a 9P-mounted Windows drive
-are several times slower; JuliaFlow's runner already clones into ext4 for that reason. Logs are
-streamed back to the Windows run directory; the WSL workspace is removed at the end unless
-`--keep`.
+WSL jobs run in a clean clone on the distro's own ext4 filesystem (`~/.easyci/work/<run-id>/`), not
+on `/mnt/<drive>`, because package managers and compilers are several times slower on the Windows
+mount. Logs are streamed back; the WSL workspace is removed at the end unless `--keep`.
 
 ## 6. Agent interface
 
-Every command accepts `--json`. In JSON mode stdout contains exactly one JSON document and
-nothing else; human text goes to stderr. Every JSON document has `"schema": "easyci/1"`.
+Every command accepts `--json`: stdout then holds exactly one JSON document with `"schema":
+"easyci/1"`, and anything for humans goes to stderr. `easyci mcp` serves the same operations as MCP
+tools over stdio (`easyci_setup`, `easyci_plan`, `easyci_run`, `easyci_status`, `easyci_wait`,
+`easyci_logs`, `easyci_explain`, `easyci_cancel`, `easyci_list`, `easyci_doctor`,
+`easyci_verify`), with the same JSON shapes.
 
 ### 6.1 Commands
 
-| Command | Does | Returns (JSON `data`) |
-|---|---|---|
-| `easyci run [--repo DIR] [--commit SHA\|--ref REF] [--base REF] [--profile NAME \| --event push\|pull_request] [--job NAME ...] [--backend ID] [--wait] [--no-queue] [--no-report] [--keep]` | Creates a run and starts the detached supervisor. Default repo: cwd. Default commit: `HEAD`. Default event: `pull_request` if the ref is not the default branch, else `push`. Returns immediately unless `--wait` | run object |
-| *(defaults for `run`)* | `--base` defaults to `git merge-base <commit> origin/<default branch>`; `--profile` from `easyci.yml` wins over `--event` | |
-| `easyci status [RUN-ID] [--watch]` | State of one run (default: the latest for this repo). Runs the reaper first | run object |
-| `easyci list [--repo DIR] [--limit N] [--state S]` | Recent runs | `runs: [run object...]` |
-| `easyci logs RUN-ID [--job NAME] [--tail N] [--follow]` | Job log text | `{job, lines: [...], truncated}` |
-| `easyci wait RUN-ID [--timeout MIN]` | Blocks until terminal state; exit code reflects result | run object |
-| `easyci cancel RUN-ID` | Requests cancellation; waits up to 30 s for the tree to die | run object |
-| `easyci explain RUN-ID` | Plain-language failure summary | `{summary, failing_job, failing_step, excerpt, suggestions[]}` |
-| `easyci plan [--repo DIR] [--profile NAME]` | Imports the workflow without running; shows jobs, steps, mapping decisions, unsupported items | plan object |
-| `easyci doctor [--repo DIR]` | Checks the host and (if given) the repo; every problem has a `fix` string | `{checks: [{id, ok, detail, fix}]}` |
-| `easyci report RUN-ID` | Re-posts GitHub statuses for a run whose reporting failed | `{posted: [...], failed: [...]}` |
-| `easyci verify RUN-ID` | Recomputes `sha256.json`; exit 1 on any mismatch | `{ok, mismatches: [...]}` |
-| `easyci clean [--keep N]` | Deletes evidence of runs beyond retention (default keep 20 per project, never the latest passed) | `{deleted: [...]}` |
-| `easyci setup` | Guided wizard (Phase 2) | n/a |
+| Command | Does |
+|---|---|
+| `easyci run [--repo] [--commit\|--ref] [--base] [--base-ref] [--profile\|--event push\|pull_request\|workflow_dispatch] [--job ...] [--workflow] [--backend] [--config] [--wait] [--no-queue] [--no-report] [--keep]` | Creates a run and starts the detached supervisor; returns at once unless `--wait` |
+| `easyci status [RUN-ID] [--watch]` | State of a run (default: the latest for this repository) |
+| `easyci list [--limit N] [--state S]` | Recent runs |
+| `easyci logs RUN-ID [--job] [--tail N] [--follow]` | Job log |
+| `easyci wait RUN-ID [--timeout MIN]` | Blocks until the run ends; the exit code is the result |
+| `easyci cancel RUN-ID` | Stops a run within 30 seconds |
+| `easyci explain RUN-ID` | Plain-language failure summary with the failing step's last lines |
+| `easyci plan` (same selection options as `run`) | Imports without running: jobs, steps, mapping decisions, unsupported reasons |
+| `easyci doctor [--repo] [--config]` | Host and repository checks, each failure with a fix |
+| `easyci report RUN-ID` | Re-posts GitHub statuses |
+| `easyci verify RUN-ID` or a release folder | Recomputes sha256 inventories; exit 1 on any mismatch |
+| `easyci clean [--keep N]` | Deletes runs beyond retention, never the latest passed run of a profile |
+| `easyci setup [--write\|--commit] [--desktop] [--run]` | Detects the project and proposes a backend, a starter workflow and `easyci.yml` |
+| `easyci register [--config] [--profile] [--clear] [--desktop]` | Remembers a config kept outside the repository and a default profile |
+| `easyci watch [--interval MIN] [--once] [--profile] [--config] [--all-authors] [--no-report]` | Queues runs for new heads of open pull requests |
+| `easyci dashboard [--port 8765] [--open]` | Local web page |
+| `easyci promote RUN-ID --artifact NAME --to DIR [--version]` | Durable release copy with a receipt |
+| `easyci compare [RUN ...]` | Metrics of two runs side by side (default: the last two passed) |
+| `easyci mcp` | MCP server over stdio |
 
-### 6.2 JSON shapes
+`RUN-ID` may be a unique prefix. [docs/usage.md](../usage.md) is the user-facing reference.
 
-Run object (returned by `run`, `status`, `wait`, `cancel`, and inside `list`):
+### 6.2 JSON shapes and exit codes
 
-```json
-{
-  "schema": "easyci/1",
-  "ok": true,
-  "data": {
-    "run_id": "20261107-141205-7f3a",
-    "project": "Julia Project-9c1e2b",
-    "repo": "D:\\Julia Project",
-    "commit": "846a025...", "tree": "b1c4...", "base": "f912cc7...",
-    "event": "pull_request", "profile": "pr",
-    "state": "running", "stalled": false,
-    "launch": "detached",
-    "created_at": "2026-11-07T14:12:05Z", "started_at": "...", "finished_at": null,
-    "elapsed_s": 744,
-    "jobs": [
-      {"name": "web", "state": "passed", "backend": "wsl:juliaflow-ci-ubuntu24",
-       "steps_total": 8, "steps_done": 8, "elapsed_s": 612, "exit_code": 0, "reason": null},
-      {"name": "julia", "state": "running", "steps_total": 2, "steps_done": 1,
-       "elapsed_s": 132, "last_output_at": "...", "stalled": false},
-      {"name": "debian-release-gate", "state": "pending"}
-    ],
-    "github": {"reported": true, "contexts": {"easyci": "pending", "easyci/web": "success"}},
-    "paths": {"run_dir": "C:\\Users\\aksha\\EasyCI\\projects\\...\\runs\\20261107-141205-7f3a"},
-    "plain": "Running: julia (job 2 of 3), step 2 of 2, 12 minutes so far."
-  }
-}
-```
+The run object carries `run_id`, `project`, `repo`, `commit`, `tree`, `base`, `event`, `profile`,
+`state`, `stalled`, `launch`, timestamps, `elapsed_s`, `jobs[]` (each with `name`, `state`,
+`backend`, step counts, `exit_code`, `reason`), `github` (contexts and their posted states),
+`paths.run_dir` and `plain`, the one-sentence status. Errors carry `error.code`, `error.message`
+and `error.fix`. Job states: `pending`, `running`, `passed`, `failed`, `unsupported`, `skipped`,
+`timed_out`, `cancelled`, `interrupted`; `reason` is a short machine string such as `step_failed`,
+`stalled`, `unsupported_uses:docker/build-push-action@v5` or `toolchain_mismatch:node 26.3.0 != 25`.
 
-Error document (any command):
+| Code | Meaning |
+|---|---|
+| 0 | Success; for `wait` and `run --wait`, the run passed |
+| 1 | The run failed, or `verify` found a change |
+| 2 | Usage or configuration error |
+| 3 | Environment problem (missing tool, distro, `gh` login) |
+| 4 | Unsupported workflow content and no override |
+| 5 | Machine busy and `--no-queue` given |
+| 6 | The run did not complete (`cancelled`, `interrupted`, `timed_out`), or `wait --timeout` ran out |
+| 7 | Run id, job, repository or commit not found |
+| 10 | Internal error; details in `easyci.log` |
 
-```json
-{"schema": "easyci/1", "ok": false,
- "error": {"code": "GH_NOT_LOGGED_IN", "message": "gh is installed but not logged in.",
-           "fix": "Run: gh auth login   (or pass --no-report to run without GitHub statuses)"}}
-```
-
-Job states: `pending`, `running`, `passed`, `failed`, `unsupported`, `skipped` (condition
-false), `timed_out`, `cancelled`, `interrupted`. Job `reason` is a short machine string when
-not passed (`step_failed`, `stalled`, `unsupported_uses:docker/build-push-action@v5`,
-`toolchain_mismatch:node 26.3.0 != 25`, `timeout`, `cancelled`).
-
-### 6.3 Exit codes
-
-| Code | Meaning | Typical command |
-|---|---|---|
-| 0 | Success; for `wait`/`run --wait`: the run passed | all |
-| 1 | The run failed (a step exited non-zero, or a stall was killed) | `wait`, `run --wait`, `verify` |
-| 2 | Usage or configuration error (bad arguments, invalid `easyci.yml`) | all |
-| 3 | Environment problem: missing tool, distro not found, gh not logged in when reporting is on | `doctor`, `run` |
-| 4 | Unsupported workflow content and no override | `plan`, `run`, `wait` |
-| 5 | Machine busy and `--no-queue` given | `run` |
-| 6 | Run did not complete: `cancelled`, `interrupted`, `timed_out` | `wait`, `run --wait` |
-| 7 | Run id or repo not found | `status`, `logs`, `cancel`, ... |
-| 10 | Internal error (bug); details in `easyci.log` | all |
-
-`status`, `list`, `logs`, `plan` exit 0 whenever they could answer; the result is in the data.
-Agents should branch on `data.state`, not on the exit code of `status`.
-
-An MCP server wrapper (`easyci mcp`) exposing the same commands as tools is Phase 2; the JSON
-shapes above are its contract, so nothing changes for agents already using the CLI.
+Agents branch on `data.state`, not on the exit code of `status`.
 
 ## 7. Non-programmer interface
 
-The same engine, different words. Principles: never show a stack trace by default; every problem
-comes with a fix sentence; one command (or one double-click) does the common thing.
+The same engine in plain words. Every problem comes with a fix sentence, and nothing shows a stack
+trace by default. All of the following is delivered.
 
-| Need | MVP | Phase 2 |
-|---|---|---|
-| "Is my computer ready?" | `easyci doctor`: a checklist in English. "Git: found. GitHub login: found (aksha). WSL distro juliaflow-ci-ubuntu24: found, Node 25.9.0, Julia 1.12.7. Docker: not found (not needed)." Each failed line ends with "Fix: ..." | `easyci setup` wizard that runs doctor, finds the repo and workflows, picks the backend, writes `easyci.yml`, and offers to run once |
-| "Run my checks" | `easyci run` in the repo folder | `Run checks.cmd` on the Desktop (double-click: runs `easyci run --wait` in a window that stays open and ends with a one-line verdict); localhost dashboard with one big button |
-| "What is happening?" | `easyci status` prints one sentence: "Your tests are running: julia (job 2 of 3), step 2 of 2, 12 minutes so far." Stalled: "Still running but nothing printed for 23 minutes; this can be normal for Julia, EasyCI will stop it at 6 hours if it never finishes." | Dashboard shows the same sentence plus the live log |
-| "Why did it fail?" | `easyci explain`: "The job *web* failed at step 5 of 8 (`npm run test`). The last lines say: ... . Suggestion: run `npm run test` in the project and look at the first red line." | Same text in a PR comment |
-| "Did it get to GitHub?" | Status sentence includes "Reported to GitHub: yes (3 checks)" or "not yet; run `easyci report`" | Dashboard link to the commit |
-
-State-to-sentence mapping used by `status` and the dashboard:
-
-| State | Sentence |
+| Need | How |
 |---|---|
-| `queued` | "Waiting for the previous run to finish (it is on job X)." |
-| `preparing` | "Getting a clean copy of your code ready." |
-| `running` | "Your tests are running: JOB (job i of n), step j of k, M minutes so far." |
-| `passed` | "All checks passed in M minutes. GitHub shows green on commit abc1234." |
-| `failed` | "Checks failed: JOB stopped at step j (`command`). Run `easyci explain` for details." |
-| `unsupported` | "EasyCI could not run JOB because the workflow uses ACTION, which EasyCI does not support yet. Nothing was run for that job." |
-| `timed_out` | "JOB ran longer than N minutes and was stopped." |
-| `cancelled` | "Stopped because you asked." |
-| `interrupted` | "The run was interrupted (the computer may have restarted or the process was killed). Start it again with `easyci run`." |
+| "Is my computer ready?" | `easyci doctor`: a checklist in English, each failed line ending with "Fix: ..." |
+| "Get my project ready" | `easyci setup` detects Node, Python, Julia, Go, Rust, Java (Maven, Gradle) and .NET, picks a backend that has the tools, and shows what it would write: a starter `.github/workflows/ci.yml` only if the project has none (ordinary Actions YAML that GitHub can also run) and an `easyci.yml`. Nothing is written without `--write` or `--commit`, and nothing is overwritten |
+| "Run my checks" | `easyci run`; the **Run checks** Desktop launcher (a window that waits and ends with a one-line verdict); the dashboard's button |
+| "What is happening?" | `easyci status` and the dashboard show one sentence, e.g. "Your tests are running: julia (job 2 of 3), step 2 of 2, 12 minutes so far." |
+| "Why did it fail?" | `easyci explain`, the dashboard, and the optional PR comment |
+| "Did it reach GitHub?" | The sentence ends with whether GitHub shows the result, or says to run `easyci report` |
+
+The state sentences are those of draft 2 (for example "Waiting for the previous run to finish",
+"Getting a clean copy of your code ready", "All checks passed in M minutes. GitHub shows green on
+commit abc1234."), plus "Waiting for another test run on this project to finish" while a project's
+`busy_paths` say its own runner is busy. A project with its configuration kept outside its
+repository is registered once (`easyci register --config ... --profile ... --desktop`), after which
+the launcher and dashboard use that configuration with no flags. The owner's Phase 2 exit check
+(starting a run and reading its result with no terminal) was met this way.
 
 ## 8. Workflow reuse: reading `.github/workflows`
 
-EasyCI reads the project's real workflow files at the commit being tested (from the bundle, not
-the working tree). There is no second copy to keep in sync; JuliaFlow's `workflows.json` drift
-check becomes unnecessary once JuliaFlow runs through the importer rather than its own runner.
+EasyCI reads the repository's real workflow files at the tested commit (from the bundle, not the
+working folder). There is no second copy of the workflow to keep in sync.
 
 ### 8.1 Import rules
 
-1. Every `*.yml`/`*.yaml` under `.github/workflows/` is parsed with PyYAML (safe loader). The
-   `on:` block selects which workflows apply to the requested event (`push` or `pull_request`,
-   with `branches` filters honoured; `workflow_dispatch` workflows are selectable by name only).
-2. Jobs are ordered by `needs:` (topological; cycles are a config error, exit 2). Jobs run
-   serially in the MVP; a job whose dependency did not pass is `skipped`.
-3. `runs-on` selects the backend: `ubuntu-*` -> the default `wsl:` distro, `windows-*` ->
-   `native`, `macos-*` -> `unsupported`. `easyci.yml` can override per job.
-4. Each `run:` step becomes a script executed by the backend with GitHub's default shell
-   semantics: `bash --noprofile --norc -eo pipefail` for Linux and for `shell: bash`;
-   `pwsh`/`powershell` on native when declared; `cmd` for `shell: cmd`. `env:` merges
-   workflow -> job -> step. `working-directory` is honoured. `continue-on-error: true` is
-   honoured. `timeout-minutes` is honoured (default 360, as on GitHub).
-5. Step `id` plus `$GITHUB_OUTPUT` and `$GITHUB_ENV` files are supported so `steps.<id>.outputs`
-   and job `outputs:` work. `$GITHUB_STEP_SUMMARY` is captured into evidence.
-6. The standard variables are set: `CI=true`, `GITHUB_ACTIONS` is **not** set (EasyCI is not
-   Actions; code that checks it should see the truth), `EASYCI=1`, `EASYCI_RUN_ID`,
-   `EASYCI_SHA`, `EASYCI_BASE`, `EASYCI_EVENT`, `GITHUB_SHA`, `GITHUB_REF`, `GITHUB_REF_NAME`,
-   `GITHUB_REPOSITORY`, `GITHUB_WORKSPACE`, `GITHUB_EVENT_NAME`, `RUNNER_OS`, `RUNNER_TEMP`.
-7. Anything the importer does not understand makes the *job* `unsupported` with a precise reason.
+1. Every `*.yml`/`*.yaml` under `.github/workflows/` is parsed with PyYAML's safe loader. The `on:`
+   block selects the workflows for the requested event: `push` and `pull_request` with `branches`,
+   `branches-ignore`, `paths` and `paths-ignore` filters honoured (paths against the files changed
+   between base and commit, with ordered `!` patterns); a push filter that only matches tags never
+   applies; `workflow_dispatch` workflows are selected by name only (`--workflow` or a profile's
+   `workflow:`). Other events are not run (section 14.2).
+2. Jobs are ordered by `needs:`; cycles are a configuration error. Jobs run one after another. A
+   job whose dependency did not pass is `skipped` unless its `if:` says otherwise.
+3. `runs-on` selects the backend (section 14.3); `easyci.yml` can override it per job.
+4. `run:` steps use GitHub's shell semantics: `bash --noprofile --norc -eo pipefail` for bash (Git
+   Bash on `native`, real bash in WSL and Podman), `sh`, and `pwsh`, `powershell` and `cmd` on
+   `native` only. The default shell is `pwsh` for `windows-*` jobs on `native` and bash elsewhere,
+   as on GitHub. `defaults.run`, `env` (workflow, job, step), `working-directory`,
+   `continue-on-error` (a literal on a step), `timeout-minutes` (job and step; default 360) are
+   honoured.
+5. Step `id` with `$GITHUB_OUTPUT`, `$GITHUB_ENV`, `$GITHUB_PATH` and `$GITHUB_STEP_SUMMARY` work,
+   so `steps.<id>.outputs`, job `outputs:` and `needs.<job>.outputs` work.
+6. `strategy.matrix` is expanded with `include`, `exclude`, `fail-fast` (default true) and
+   `fromJSON` of literal values; `runs-on: ${{ matrix.os }}` is resolved per combination. Each
+   combination is its own job (id `build-ubuntu-20`, context `easyci/build-ubuntu-20`), and
+   `needs: build` waits for all of them. Matrices built from `needs` outputs are unsupported.
+7. Variables set for every step: `CI=true`, `EASYCI=1`, `EASYCI_RUN_ID`, `EASYCI_SHA`,
+   `EASYCI_BASE`, `EASYCI_EVENT`, `EASYCI_PROFILE`, `EASYCI_JOB`, and the usual `GITHUB_*` and
+   `RUNNER_*` variables. `GITHUB_ACTIONS` is deliberately **not** set: code that checks it should
+   learn the truth.
+8. Anything the importer does not understand makes the *job* `unsupported` with a precise reason.
    It is never skipped as a pass and never guessed.
 
 ### 8.2 `uses:` mapping
 
-| Action | EasyCI behaviour |
+| Action | Versions accepted today | EasyCI behaviour |
+|---|---|---|
+| `actions/checkout` | `v3`-`v5` (tags such as `v4` or `v4.2.1`) | Clean clone of the tested commit from the bundle (`path:` honoured). `ref:` must be empty or name the tested commit or ref; `repository:` must be this repository; `submodules` is unsupported. `fetch-depth` is ignored: the bundle holds the commit and its base |
+| `actions/setup-node`, `actions/setup-python`, `julia-actions/setup-julia`, `actions/setup-java`, `actions/setup-go` | Any ref | **Verification, not installation.** The backend is probed and the requested version must match by the components given (`25` matches 25.9.0, `1.12.7` must be exact; `x` and `*` are wildcards). A version taken from a matrix is resolved first. Version files (`*-file` inputs) are unsupported. A mismatch makes the job unsupported with `toolchain_mismatch:...` and a fix sentence. A setup step with an `if:` is only checked when it runs. `cache:` inputs are ignored |
+| `astral-sh/setup-uv` | Any ref | Verification as above. Without a `version` input, the pin setup-uv itself would use is checked: `required-version` in `uv.toml`, else `[tool.uv]` in `pyproject.toml`, at the tested commit (a range is unsupported). `version: latest` accepts any installed uv. Download and cache inputs are ignored; inputs that change the environment (`python-version`, `activate-environment`, `tool-dir`, ...) are unsupported. The `uv-version` output comes from the probe; reading `uv-path` or `uvx-path` is unsupported |
+| `actions/cache`, `actions/cache/restore`, `actions/cache/save` | `v3`, `v4` | **Local cache.** Exact key first, then the newest entry for each `restore-keys` prefix; `actions/cache` saves after the job passes. Outputs `cache-hit`, `cache-primary-key`, `cache-matched-key`. Native jobs cache under `%EASYCI_HOME%\cache\<project>`, WSL jobs inside the distro; each project's cache is capped by `cache_limit_gb` (default 10). Glob or `!` paths and `lookup-only` are unsupported; inside job containers the cache is always a miss |
+| `actions/upload-artifact` | `v3`, `v4` | Copies `path:` into the run's evidence; `if-no-files-found` honoured; large artifacts go to the artifact store |
+| `actions/download-artifact` | `v3`, `v4` | Copies an artifact uploaded earlier in the same run (`name` and `path` only) |
+| anything else | | `unsupported`, naming the action. `skip_steps`, `command:` or `skip: true` are the escape hatches (section 14.5) |
+
+The version column is the policy that Phase 5 changes (section 14.4).
+
+### 8.3 `${{ }}` expressions
+
+Supported in `if:`, `with:`, `env:`, `run:`, `name:`, `runs-on`, matrices, outputs and container
+settings:
+
+- Literals (strings, numbers, booleans, null); operators `== != < <= > >= && || !`; parentheses;
+  property access `a.b`, `a['b']`, `a[0]`, and `*` filters.
+- Status functions `always()`, `success()`, `failure()`, `cancelled()`.
+- Functions `contains`, `startsWith`, `endsWith`, `format`, `join`, `toJSON`, `fromJSON` and
+  `hashFiles`. Names must be spelled exactly so today; GitHub accepts any case (`toJson`), which
+  Phase 5 adds.
+- Contexts: `github` (`sha`, `ref`, `ref_name`, `ref_type`, `head_ref`, `base_ref`, `repository`,
+  `repository_owner`, `event_name`, `server_url`, `event.pull_request.head.sha`,
+  `event.pull_request.base.sha`, `event.repository.default_branch`, and `event.before` on a push,
+  which is the run's base commit); `env`; `needs.<job>.outputs.*` and `.result`;
+  `steps.<id>.outputs.*`, `.outcome`, `.conclusion`; `matrix`; `strategy` (`job-index`,
+  `job-total`, `fail-fast`, `max-parallel`); `job.status` and `job.services`; `runner` (`os`,
+  `arch`, `temp`, `name`).
+- `github.token` only when `easyci.yml` sets `github_token` (section 16.2).
+
+Values EasyCI cannot know (`secrets.*`, `vars.*`, `inputs.*`, `github.actor`, pull-request numbers
+and titles, other `github.event` fields) make the job unsupported rather than reading as empty,
+with the expression in the reason.
+
+### 8.4 `easyci.yml`
+
+Optional. It lives at the repository root and is read from the tested commit, or it is kept outside
+the repository and passed with `--config` or saved with `easyci register` (its sha256 is recorded
+in the run either way). Unknown keys are a configuration error.
+
+Top-level keys:
+
+| Key | Meaning |
 |---|---|
-| `actions/checkout@v3..v5` | Clean clone of the exact run commit from the bundle into the workspace (`path:` honoured). `ref:` must be absent or resolve to the run commit; otherwise unsupported. `fetch-depth` ignored (the bundle has the commit and base). `submodules: true` unsupported |
-| `actions/setup-node`, `actions/setup-python`, `julia-actions/setup-julia`, `actions/setup-java`, `actions/setup-go` | Toolchain **verification**, not installation. The backend is probed (`node --version` etc.); the requested version must match by major (or exactly when the request is exact, e.g. `1.12.7`). Mismatch -> job unsupported with reason `toolchain_mismatch:...` and a fix sentence naming the distro. `cache:` inputs ignored |
-| `actions/upload-artifact@v3/v4` | Copies `path:` globs into `jobs/<job>/artifacts/<name>/`; `if-no-files-found: error` honoured; `if: always()` honoured |
-| `actions/download-artifact` | Phase 1 (copy from an earlier job in the same run). MVP: unsupported |
-| `actions/cache` | MVP: no-op with a log line "cache step skipped (local)". Phase 2: local cache dir keyed by the `key:` expression |
-| anything else | `unsupported`, reason names the action. A project can declare a step safe to skip (`skip_steps`) or replace the whole job (`command`), see 8.4 |
+| `version` | `1` |
+| `backend` | Where `ubuntu-*` jobs run: `native`, `wsl`, `wsl:<distro>` or `podman:<distro>` |
+| `container_backend` | `podman:<distro>` for jobs with `container:` or `services:` |
+| `report` | Post commit statuses (default `true`; `--no-report` or `report: false` in the PC's `config.yml` turn it off) |
+| `pr_comment` | Keep one EasyCI comment on the pull request |
+| `machine_label` | Contexts `easyci/<job>@<machine>` for several PCs |
+| `profiles` | Named selections: `event`, `jobs`, optional `workflow` |
+| `jobs` | Per-job overrides (below) |
+| `github_token` | `none` or `env` (section 16.2) |
+| `busy_paths`, `busy_stale_minutes`, `busy_wait_minutes` | Wait while a project's own runner reports `running` |
+| `gpu` | `required` or `optional` (`nvidia-smi` on the backend) |
+| `data` | Paths or globs hashed into the reproducibility record |
+| `artifact_threshold_mb` | Artifacts above this go to the artifact store (default 100) |
+| `retention` | Runs kept per project by `easyci clean` |
 
-### 8.3 `${{ }}` expression subset
+Per-job keys: `skip`, `when: always|workflow`, `backend`, `command` (replaces every step),
+`timeout_minutes`, `stall_minutes`, `stall_action: mark|kill`, `skip_steps` (1-based indexes or
+names), `evidence` (globs copied into the evidence), `required_env` (host variables passed through
+and masked), `toolchains: {<tool>: ignore}`, `env` (extra job variables, evaluated last), `services:
+{postgres: {version: N}}`, `setup` (runs as step 0; may write `$GITHUB_PATH` and `$GITHUB_ENV`; a
+failure fails the job), `cleanup` and `cleanup_minutes` (always run after the steps, never change
+the result), `on_kill` and `on_kill_minutes` (run only when EasyCI itself stops a step).
 
-Supported in `if:`, `with:`, `env:`, `run:` and `name:`:
-`github.sha`, `github.ref`, `github.ref_name`, `github.repository`, `github.event_name`,
-`github.event.pull_request.head.sha` (equals the run commit), `github.event.pull_request.base.sha`,
-`env.X`, `needs.<job>.outputs.<k>`, `needs.<job>.result`, `steps.<id>.outputs.<k>`,
-`matrix.<k>` (Phase 1, see below), `runner.os`, string/number/boolean literals, `==`, `!=`,
-`&&`, `||`, `!`, parentheses, and the functions `always()`, `success()`, `failure()`.
+Two worked examples live in this repository:
 
-Everything else (`contains`, `startsWith`, `format`, `toJSON`, `fromJSON`, `hashFiles`,
-`secrets.*`, `vars.*`, `inputs.*`, `github.actor`, ...) makes the step, and therefore the job,
-`unsupported`, with the expression text in the reason. Phase 1 adds `contains`, `startsWith`,
-`endsWith`, `hashFiles` and simple `strategy.matrix` list expansion; `include`/`exclude` and
-`fromJSON` matrices stay out.
+- [`examples/juliaflow/easyci.yml`](../../examples/juliaflow/easyci.yml): every JuliaFlow job run
+  natively from its workflow steps in `wsl:juliaflow-ci-ubuntu24`, a private PostgreSQL per job,
+  `setup:`/`cleanup:` for Julia's heap-size hint and a temporary swap file, `-cold` profiles for
+  empty caches, and a `release-candidate` profile on `workflow_dispatch`. `skip: true` and `when:
+  always` replace JuliaFlow's hosted-only `execution-policy` gate. The configuration that delegated
+  each job to JuliaFlow's old runner is kept in `legacy/juliaflow/`.
+- [`examples/ithax/easyci.yml`](../../examples/ithax/easyci.yml): a Python version matrix, a
+  Playwright interface and a Tauri desktop shell in `wsl:ithax-ci-ubuntu24`, two hosted-only jobs
+  skipped, `github_token: none`, and a `setup:` hook that puts the matrix's Python first on PATH.
 
-### 8.4 `easyci.yml` (project-level overrides)
-
-Optional in general; **required for JuliaFlow**, because its workflow's `execution-policy` job
-emits `enabled=false` when hosted execution is off and every other job is gated on it. A literal
-import would honestly skip everything. The file lives at the repo root and is read from the
-tested commit.
-
-```yaml
-version: 1
-backend: wsl:juliaflow-ci-ubuntu24      # default for ubuntu-* jobs
-report: true                            # post commit statuses
-profiles:                               # named selections; `--profile` picks one
-  pr:   {event: pull_request, jobs: [web, julia, debian-release-gate]}
-  push: {event: push,         jobs: [web, julia]}
-jobs:
-  execution-policy:
-    skip: true                          # hosted-only gate; EasyCI decides locally
-  web:
-    when: always                        # ignore the workflow `if:` for this job
-    timeout_minutes: 360
-    stall_minutes: 30
-  julia:
-    when: always
-    stall_minutes: 45                   # Pkg.instantiate and precompile are quiet
-  debian-release-gate:
-    when: always
-    timeout_minutes: 180
-    # Delegate to JuliaFlow's proven runner instead of translating the steps.
-    # The runner itself drives WSL, so EasyCI runs it on the Windows host.
-    backend: native
-    command: node scripts/ci/wsl.mjs --ref $EASYCI_SHA --base $EASYCI_BASE --profile pr --job debian-release-gate --cache cold
-    evidence: [artifacts/local-ci/*/summary.json, artifacts/local-ci/*/sha256.json, artifacts/local-ci/*/debian-release-gate/**]
-    required_env: []
-```
-
-Override keys per job: `skip`, `when: always|workflow`, `backend`, `command` (replaces every step;
-the job's `uses:` are not evaluated), `timeout_minutes`, `stall_minutes`, `stall_action:
-mark|kill`, `skip_steps: [name or index]`, `evidence: [globs copied into the job's artifacts]`,
-`required_env: [names that must exist on the host and are passed through]`, `toolchains:
-{node: ignore}`, `on_kill` (a command run in the job's workspace after EasyCI itself stops a step by cancel,
-timeout or stall kill, so a delegated runner can release resources outside EasyCI's process tree) and
-`on_kill_minutes` (its time limit, default 10). Top-level: `backend`, `report`, `profiles`, `retention`, `gpu: required|optional`.
-
-A delegated `command` on the `native` backend runs inside EasyCI's own clean clone of the exact
-commit (under the run directory on a Windows drive), never in the developer's checkout. That
-matters for `wsl.mjs`: it compares its own runner files with the selected commit, requires its
-evidence path to be on a WSL-mounted Windows drive, and writes `artifacts/local-ci/` into the clone
-it runs from. `command` is executed with the job's shell (Git Bash on `native`), so `$EASYCI_*`
-variables expand.
-
-For the MVP acceptance run (section 14) all three JuliaFlow jobs use `command:` delegation to
-`wsl.mjs --job <name>`, exactly as `debian-release-gate` above. That exercises the supervisor,
-queue, heartbeat, evidence and GitHub reporting end to end while reusing the runner that already
-passed once. Phase 1 replaces `web` and `julia` with direct translation through the `wsl` backend
-(their steps are plain `npm` and `julia` commands) and keeps the release gate delegated until
-EasyCI has a PostgreSQL service story.
+Both are kept outside their repositories and registered with `easyci register`.
 
 ## 9. Execution backends
 
-| Backend id | MVP | How a step runs | Toolchain probe | Kill | Platform label in evidence |
-|---|---|---|---|---|---|
-| `wsl:<distro>` | yes | `wsl -d <distro> [-u user] --exec setsid bash <script>` with the workspace on ext4 inside the distro; the script writes its PGID to the job dir; output streamed to `log.txt` | `/etc/os-release`, `bash`, `git`, `node`, `npm`, `python3`, `julia`, `pg_config` (each if present) | `kill -TERM -- -<pgid>`, then `-KILL` after 15 s; `wsl.exe` child killed with `taskkill /T` | `wsl:<distro>:ubuntu-24.04` |
-| `native` | yes | Git for Windows `bash.exe` for bash steps (same semantics as GitHub's default), `pwsh`/`powershell`/`cmd` when declared; workspace under the run dir | `git`, `node`, `npm`, `python`, `julia`, `pwsh` | `taskkill /T /F /PID` on the step process | `windows-11-home:native` |
-| `docker:<image>` | Phase 3 | Container per job with the workspace bind-mounted; services from `services:` | image labels | `docker rm -f` | `docker:<image@digest>` |
+| Backend id | How a step runs | Kill | Label in evidence |
+|---|---|---|---|
+| `native` | Git for Windows `bash.exe` for bash steps; `pwsh`, `powershell` or `cmd` when declared; workspace under the run folder | The step's Windows Job object and process tree | Windows edition and `native` |
+| `wsl:<distro>` | `wsl -d <distro> --exec setsid bash <script>`, workspace on the distro's ext4; output streamed to `log.txt` | `kill -TERM` then `-KILL` on the process group; `wsl.exe` tree killed | `wsl:<distro>` and its `/etc/os-release` |
+| `podman:<distro>` | Like `wsl`, plus GitHub's `container:` and `services:` through rootful Podman inside a dedicated distro: a network per job, service containers under their names with `env`, published `ports` on 127.0.0.1 and health-check waits; steps run in the job container via `podman exec` when there is one | As `wsl`, then containers and network removed | `podman:<distro>` and the image |
 
-Common contract (`Backend` protocol): `probe() -> dict`, `prepare(run) -> workspace`,
-`exec(step, env, cwd, timeout, on_output) -> exit_code`, `kill(job)`, `cleanup(run)`,
-`to_backend_path(win_path)`. Backends never decide pass/fail; the supervisor does.
+The `wsl` id without a distro means the WSL default distro. Common contract: probe toolchains,
+prepare a workspace, execute a step with an environment, kill, clean up, translate paths. Backends
+never decide pass or fail; the supervisor does.
 
-Default user for `wsl` is the distro's default user. JuliaFlow's delegated runner runs as root
-inside its dedicated distro by its own choice; EasyCI does not change that and records the user
-in evidence. `easyci doctor` warns when the default user of the chosen distro is root.
+Services: on `wsl`, `services: {postgres: {}}` in `easyci.yml` starts a private PostgreSQL inside
+the distro (its `postgresql` package) on a random port with a random password, exports
+`DATABASE_URL` and the `PG*` variables, and deletes it when the job ends. Workflow `services:` and
+`container:` need the Podman backend (`container_backend:`). Container and service settings may
+only use `github` and `matrix` values, because containers start before any step; Podman `volumes`,
+registry `credentials` and `options` other than health checks are unsupported.
 
-GPU: `gpu: required` in `easyci.yml` makes `doctor` and `preparing` check `nvidia-smi` inside
-the backend and mark the run `unsupported` with a fix if absent. No scheduling of GPUs beyond
-the one-at-a-time queue.
+Podman, not Docker, is the container engine. Docker Desktop was broken on the reference PC, and
+Podman inside a WSL distro needs no Windows service, no licence and no daemon of EasyCI's own
+(`docs/evaluations/container-backends.md`). Dagger was evaluated and not adopted.
+
+GPU: `gpu: required` makes `doctor` and `preparing` check `nvidia-smi` on the backend and mark the
+run unsupported with a fix if it is missing. GPUs are not scheduled beyond the one-run queue.
 
 ## 10. GitHub integration
 
-MVP: commit statuses only, through the user's existing `gh` login. No new token, no GitHub App,
-no webhook, no inbound port.
+Commit statuses, and optionally one PR comment, through the user's existing `gh` login. No new
+token, no GitHub App, no webhook, no inbound port.
 
-- Contexts: `easyci` (overall) and `easyci/<job>` per selected job. Both can be required checks
-  in branch protection or rulesets (for private repositories that needs GitHub Pro or a paid
-  organisation plan; without it the statuses are still shown, just not enforced).
-- Transitions: all contexts set to `pending` when the run leaves `queued` ("EasyCI: queued on
-  AKSHAY-PC"); each job context to `success`/`failure` when the job ends; `error` for
-  `unsupported`, `timed_out`, `cancelled`, `interrupted`; the overall context last.
-- Description (GitHub limit 140 chars): `"passed in 14m 02s · run 20261107-141205-7f3a ·
-  wsl:juliaflow-ci-ubuntu24"` or `"failed at step 5/8 npm run test · run ... "`. No
-  `target_url` in the MVP (there is nothing to link to); the dashboard URL is added in Phase 2.
-- Call: `gh api repos/{owner}/{repo}/statuses/{sha} -f state=... -f context=... -f
-  description=...`. Owner/repo come from the `origin` remote. Statuses are posted only for the
-  exact commit whose tree was tested (the bundle's commit), never for a working tree.
-- Failure to post never fails the run. The outcome is recorded in `report.json.github` and
-  `easyci report RUN-ID` retries. `--no-report` or `report: false` disables posting; `doctor`
-  checks `gh auth status` and the token's `repo` scope.
-- Hosted-skip policy stays the project's business. JuliaFlow's `execution-policy` job keeps
-  making hosted Actions skip; EasyCI's statuses sit next to those skipped jobs with real results.
-
-Later (Phase 2-3): `easyci watch` polls `gh pr list`/`gh api` every N minutes for new heads on
-open PRs of the user's own branches and queues runs (no inbound network, no fork PRs); a PR
-comment with the `explain` text and metrics; an optional GitHub App for Check Runs with
-annotations, only if the owner wants richer output than statuses give.
+- **Contexts.** `easyci` (overall) and `easyci/<job>` per selected job (matrix combinations each
+  get their own). With `machine_label: true`, `easyci@<machine>` and `easyci/<job>@<machine>`, so
+  two PCs never overwrite each other; the machine name is `machine_name` in the PC's `config.yml`
+  or the Windows computer name. Contexts can be required checks in branch protection (for private
+  repositories that needs a paid plan).
+- **Transitions.** Contexts are `pending` while the run is queued or running (the description says
+  "queued on", "waiting on" or "running on" the host); each job context becomes `success` or
+  `failure` when the job ends, `error` for unsupported, timed-out, cancelled and interrupted jobs;
+  the overall context is posted last. A skipped job's context says why.
+- **Descriptions** (140 characters at most) name the result, the duration or failing step, the run
+  id, and the backend or host, e.g. "passed in 14m 02s · run 20261107-141205-7f3a ·
+  wsl:juliaflow-ci-ubuntu24".
+- **`target_url`.** When the PC's `config.yml` sets `dashboard_url` to a `http://127.0.0.1` or
+  `http://localhost` address, each status links to that run on the dashboard. The link only works
+  on the PC that ran it, by design; without the setting there is no link.
+- **PR comment** (`pr_comment: true`). One comment per open pull request whose head is the tested
+  commit, created once and then edited: the verdict sentence, one line per job, the failure summary
+  and log excerpt when a run fails, and a metrics table against the last passed run. It never
+  comments on other pull requests.
+- **Posting rules.** Statuses go only to the exact tested commit; owner and repository come from the
+  `origin` remote. A failure to post never fails the run: it is recorded in `report.json` and
+  retried by `easyci report`. `doctor` checks `gh auth status` and the `repo` scope.
+- **`easyci watch`** polls every few minutes (default 5) for new heads of open pull requests in the
+  same repository and queues a run for each. By default only the logged-in user's own pull requests
+  are considered; `--all-authors` adds other people's. Fork pull requests are never run. `--once`
+  is meant for Task Scheduler.
+- **Hosted jobs** stay the project's business. A project can keep hosted Actions off (JuliaFlow's
+  `execution-policy` job) or run both side by side (Ithax, whose EasyCI contexts sit next to its
+  hosted checks and are not required).
 
 ## 11. Security model
 
-- **Trusted code only.** EasyCI runs the owner's own repositories and branches. It never fetches
-  fork PRs, never runs code from a remote it did not already have locally, and `watch` only
-  queues heads of branches in the same repository. The `ci.py` rule "no arbitrary command from
-  job parameters" becomes: commands come from the workflow files and `easyci.yml` *at the tested
-  commit*, never from CLI arguments or GitHub API responses.
-- **No secrets stored.** EasyCI holds no tokens; `gh` holds the GitHub credential. `secrets.*`
-  in a workflow is unsupported. `required_env` passes named host variables through and nothing
-  else; the environment a step sees is constructed, not inherited.
-- **Redaction.** Values of passed-through variables whose names match `*TOKEN*`, `*SECRET*`,
-  `*PASSWORD*`, `*KEY*`, plus the output of `gh auth token`, are replaced by `***` in logs before
-  they touch disk.
-- **Localhost only.** The Phase 2 dashboard binds `127.0.0.1` with a per-start random path
-  token. Nothing else listens.
-- **Evidence integrity.** Runs are sealed with `sha256.json`, files are set read-only, and
-  `easyci verify` detects tampering. This proves byte identity, not trust, as `ci.py` says.
-- **Git hygiene.** Git is invoked with `GIT_CONFIG_NOSYSTEM=1`, global config pointed at
-  `nul`, `core.hooksPath=` and `credential.helper=` cleared, `GIT_TERMINAL_PROMPT=0`. The
-  bundle is cloned with `--no-hardlinks`; tracked symlinks and submodules are rejected.
-- **Isolation is per-run, not per-user.** Steps run with the user's privileges (or the distro's
-  user). EasyCI is not a sandbox; that is the trusted-code assumption made explicit.
+- **Trusted code only.** EasyCI runs the owner's own repositories and branches. It never runs fork
+  pull requests, and commands come only from the workflow files and `easyci.yml` at the tested
+  commit (or the registered config file), never from CLI arguments or GitHub API responses.
+- **No secrets stored.** EasyCI holds no tokens; `gh` holds the GitHub credential. The policy on
+  host values is in section 16.2.
+- **Redaction.** Values of passed-through variables whose names contain `TOKEN`, `SECRET`,
+  `PASSWORD` or `KEY`, the host's `GH_TOKEN`/`GITHUB_TOKEN`, service passwords, and anything shaped
+  like a GitHub token are replaced by `***` before logs reach disk, including values split across
+  lines.
+- **Localhost only.** The dashboard listens on 127.0.0.1, refuses requests whose Host header is not
+  local, and requires a per-start random token for anything that starts or cancels a run. Published
+  service ports bind 127.0.0.1.
+- **Evidence integrity.** Runs are sealed with `sha256.json`; `easyci verify` detects changes. This
+  proves byte identity, not trust.
+- **Git hygiene.** Git runs with system and global configuration disabled, hooks and credential
+  helpers cleared and prompts off; tracked symlinks and submodules are rejected.
+- **Isolation is per run, not per user.** Steps run with the user's privileges, or the distro's
+  user (often root in a dedicated distro). EasyCI is not a sandbox; that is the trusted-code
+  assumption made explicit.
 
 ## 12. Evidence and artifacts
 
-A run directory is the complete record. `report.json` contains: result and per-job results with
-durations and exit codes; the plan with every mapping decision; backend ids and platform labels;
-toolchain versions as probed; the **reproducibility record** (commit, tree, base, sha256 of each
-workflow file and of `easyci.yml` at the commit, sha256 of `package-lock.json`, `Project.toml`,
-`Manifest.toml`, `requirements*.txt`, `uv.lock`, `poetry.lock` when present, EasyCI version,
-host name, declared data hashes in Phase 3); GitHub statuses posted with timestamps; launch path.
+A run folder is the complete record. `report.json` holds the result and per-job results with
+durations and exit codes; the plan with every mapping decision; backend ids and labels; probed
+toolchain versions; the **reproducibility record** (commit, tree, base, sha256 of each workflow
+file and of `easyci.yml`, sha256 of `package-lock.json`, `Project.toml`, `Manifest.toml`,
+`uv.lock` and `poetry.lock` when present, `data:` hashes, EasyCI version, host); the GitHub statuses
+posted; and the launch path.
 
-Rules: evidence is written once and sealed; retention keeps the last 20 runs per project and
-always the latest passed run per profile; `easyci clean` is the only deleter; nothing in a repo
-working tree is ever modified by a run (the delegated JuliaFlow runner writes to its own
-`artifacts/local-ci/`, which EasyCI copies via `evidence:` globs and then leaves alone).
+Rules: evidence is written once and sealed; retention keeps the newest 20 runs per project (or
+`retention`) and always the latest passed run of each profile; `easyci clean` is the only deleter;
+nothing in a repository's working folder is modified by a run.
 
-Large artifacts (models, datasets, built packages over a configurable size) go to
-`artifacts\<project>\<run-id>\` in Phase 3 with a pointer and hash in `report.json`, keeping run
-directories small and the layout DVC-friendly (a DVC remote can point at that folder).
+Artifacts larger than `artifact_threshold_mb` (default 100) move to
+`%EASYCI_HOME%\artifacts\<project>\<run>\<job>\<name>`, leaving a pointer with every file's sha256
+in the run, so run folders stay small and the store can serve as a DVC remote. `easyci verify`
+checks the stored files too.
 
-Promotion (copying a passed release candidate into a durable, never-overwritten release folder)
-is Phase 3, re-implemented from `ci.py`'s `promote` with its fail-closed lock. Until then
-JuliaFlow's `npm run cd:local -- --run <id>` remains the project's own step.
+`easyci promote` copies a passed run's artifact into a release folder that is never overwritten,
+under a fail-closed lock, with a `receipt.json`; `easyci verify <folder>` checks it. JuliaFlow's
+release candidate was promoted this way in Phase 3.
 
-## 13. Data science and Julia support
+## 13. Data science and long jobs
 
-Long jobs are the normal case, not the exception: default timeout 6 hours, stall default 20
-minutes with per-job overrides, sleep prevention, and a supervisor that outlives any session.
-Julia specifics the importer and backends know about: `Pkg.instantiate` and precompilation are
-quiet for many minutes (so the `julia` stall default in the wizard is 45 minutes); `JULIA_DEPOT_PATH`
-inside the distro is recorded in the toolchain probe; `Project.toml`/`Manifest.toml` hashes are in
-the reproducibility record; `julia-actions/setup-julia` is verified, not installed.
+Long jobs are the normal case: a 6-hour default timeout, stall marking with per-job limits, sleep
+prevention, and a supervisor that outlives any session. Julia specifics: precompilation is quiet
+for many minutes (JuliaFlow uses `stall_minutes: 45`); the Julia depot is probed;
+`Project.toml`/`Manifest.toml` hashes are recorded; `setup-julia` is verified, not installed.
+Memory is a real limit on small WSL VMs, which every distro shares; `setup:`/`cleanup:` hooks can
+add swap or heap hints for one job.
 
-Metrics: a job may write `easyci-metrics.json` (flat object of numbers and strings, max 64 KB)
-anywhere under the workspace. The supervisor copies it to `jobs/<job>/metrics.json`, `status`
-shows the keys ("accuracy 0.934, train_time_s 1812"), and Phase 2 posts them in the PR comment
-with the delta against the latest passed run on the base branch.
+Metrics: a job may write `easyci-metrics.json` (a flat object of numbers and strings, at most 64 KB)
+anywhere in its workspace. It is copied to `jobs/<job>/metrics.json`, named in the status sentence,
+compared with `easyci compare`, and shown in the PR comment against the last passed run.
 
-GPU and data: `gpu: required|optional` (section 9); `data:` list in `easyci.yml` of paths or
-globs whose sha256 (or DVC `.dvc` file hash) goes into the reproducibility record (Phase 3).
+## 14. Compatibility contract
 
-## 14. MVP scope and acceptance criteria
+This section states what a repository needs in order to run on EasyCI, and what EasyCI promises in
+return. It is the contract Phase 5 widens.
 
-Scope of one focused build session: the package skeleton and CLI; the supervisor with detach,
-heartbeat, queue, stall, timeout, cancel and reaper; importer for `run:` steps, checkout,
-setup-* verification, upload-artifact, cache no-op, the expression subset, `easyci.yml`
-overrides; `wsl` and `native` backends; GitHub commit statuses via `gh`; `status` in JSON and
-plain English; `doctor`; `explain` (basic: last failing step tail); evidence with `sha256.json`
-and `verify`; unit tests with fake backends; one opt-in integration test.
+### 14.1 What a repository needs
 
-Acceptance criteria. Each is a test or a scripted check; the MVP ships when all pass.
+1. It is a Git repository with an `origin` remote on GitHub (for reporting; runs without
+   reporting work for any Git repository).
+2. Its checks are GitHub Actions workflows under `.github/workflows/`, triggered by `push`,
+   `pull_request` or `workflow_dispatch`.
+3. The jobs to run use `ubuntu-*` or `windows-*` runner labels (section 14.3), or are mapped to a
+   backend in `easyci.yml`.
+4. Their steps are `run:` steps or mapped actions (section 8.2) at an accepted version
+   (section 14.4).
+5. They do not need GitHub secrets, variables or workflow inputs (section 16.2).
+6. The PC has the toolchains the setup actions ask for, in the backend the job runs on
+   (section 15). EasyCI checks them; it does not install them.
 
-1. **Doctor.** On this host `easyci doctor --json` exits 0 and reports `python`, `git`, `gh`
-   (logged in), `wsl` with the three distros, and `docker: absent (optional)`. With `gh` logged
-   out it exits 3 and the `gh` check carries `fix: "Run: gh auth login ..."`.
-2. **Start returns fast.** `easyci run --repo "D:\Julia Project" --profile pr --json` returns a
-   run id within 10 seconds, with `state` in `{queued, preparing, running}` and `launch` set.
-3. **Survives the launcher.** Start a run from a fresh `cmd.exe` window and close the window;
-   start another from a Claude Code session and end the session. In both cases, 60 seconds later
-   `heartbeat.json.at` is less than 30 seconds old and `state` is still live. (Checked by an
-   integration script; also tested with a stub job of `sleep 120`.)
-4. **Unattended JuliaFlow PR profile.** With the `easyci.yml` of section 8.4, a run of profile
-   `pr` on a current JuliaFlow commit reaches a terminal state without any human action, is never
-   observed at `running` after its supervisor has exited, and ends `passed` or `failed` with
-   per-job results that match the delegated runner's `summary.json`.
-5. **Statuses on the commit.** After criterion 4, `gh api repos/.../commits/<sha>/status` shows
-   contexts `easyci`, `easyci/web`, `easyci/julia`, `easyci/debian-release-gate`, each
-   `success`/`failure` (not `pending`), with descriptions containing the run id.
-6. **Orphan reaping.** Kill a live supervisor with `taskkill /F /PID`. The next
-   `easyci status` (at most 90 seconds later) reports `interrupted`, the GitHub contexts that
-   were `pending` are `error`, and `queue.lock` is gone.
-7. **Queue.** A second `easyci run` while one is live shows `queued`, starts automatically when
-   the first ends, and `--no-queue` exits 5 with `error.code = BUSY`.
-8. **Stall.** A stub job that prints once then sleeps 600 s, with `stall_minutes: 1`, shows
-   `stalled: true` within 2 minutes and keeps running; with `stall_action: kill` the job ends
-   `failed` with `reason: stalled` within 2 minutes and the process tree is gone.
-9. **Timeout.** The same stub with `timeout_minutes: 1` ends `timed_out` within 90 seconds, the
-   WSL process group no longer exists (`wsl -d X --exec pgrep -g <pgid>` is empty), and `wait`
-   exits 6.
-10. **Cancel.** `easyci cancel` on a live run yields `cancelled` within 30 seconds with no
-    leftover processes in the backend, and the GitHub contexts are `error`.
-11. **Plan import.** `easyci plan --repo "D:\Julia Project" --event pull_request --json`
-    without `easyci.yml` lists `execution-policy` (1 run step), `web` (8 run steps, checkout
-    mapped, setup-node verified), `julia` (2 run steps, setup-julia verified),
-    `debian-release-gate` (3 run steps + upload-artifact mapped, `if:` evaluated with
-    `github.event_name == 'pull_request'`), and marks `web`/`julia`/`debian-release-gate` as
-    `skipped` by condition (the honest literal reading). With `easyci.yml` they are selected.
-12. **Unsupported is honest.** A fixture workflow using `docker/build-push-action@v5` yields job
-    state `unsupported`, `reason` naming the action, exit 4 from `wait`, GitHub context `error`,
-    and no step of that job executed.
-13. **Toolchain verification.** A fixture with `setup-node` `node-version: 25` on the `native`
-    backend (host has Node 26) yields `unsupported` with `reason: toolchain_mismatch:node ...`
-    and a fix sentence; on `wsl:juliaflow-ci-ubuntu24` (Node 25.9.0) it passes verification.
-14. **Evidence sealed.** Every terminal run has `sha256.json` covering every file in the run
-    directory except itself; `easyci verify` exits 0; after appending one byte to a log it
-    exits 1 and names the file.
-15. **JSON discipline.** For every command, `--json` output parses as one JSON document, has
-    `schema: easyci/1`, and nothing else is written to stdout; errors have `error.code`,
-    `message`, `fix`. Checked by a test that runs each command in success and failure mode.
-16. **Plain status.** `easyci status` on a live run prints exactly one line matching
-    `^(Your tests are running|Waiting|Getting a clean copy|All checks passed|Checks failed|...)`
-    and includes elapsed minutes.
-17. **Redaction.** A stub step that echoes `$MY_TOKEN` (passed via `required_env`) produces
-    `***` in `log.txt` and the raw value appears nowhere under the run directory.
-18. **Tests.** `python -m unittest discover -s tests` passes in under 60 seconds on a machine
-    without WSL or `gh` (backends and `gh` are faked); `EASYCI_INTEGRATION=1` enables the real
-    WSL/gh tests behind criteria 3-10.
+In return EasyCI promises: every job is either run faithfully, skipped by an explicit rule, or
+reported `unsupported` with the exact reason before anything of it runs. Nothing is guessed and
+nothing unknown counts as passed. `easyci plan` shows all of this without running anything.
 
-## 15. Non-goals
+### 14.2 Events
 
-- Not a general GitHub Actions emulator: no marketplace actions beyond the mapped set, no
-  `services:` in the MVP, no containers in the MVP, no `secrets`, no reusable workflows
-  (`uses: ./.github/workflows/x.yml`), no composite actions.
-- Not a server, not multi-machine scheduling, not a fleet. One machine, one run at a time.
-- Not a sandbox for untrusted code. No fork PRs, ever, automatically.
-- Not a replacement for `pre-commit`-style hooks or for the project's own test runners.
-- Not a release/deploy tool in the MVP (promotion is Phase 3; deployment stays out).
-- Not a Jenkins migration tool; the scaffold is frozen, not converted.
-- No GUI in the MVP; no GitHub App; no webhooks; no cloud runners.
+| Event | Supported | How |
+|---|---|---|
+| `push` | Yes | Default on the default branch. The base is `--base` or the merge-base; `github.event.before` is that base |
+| `pull_request` | Yes | Default on other branches. Base is the merge-base with the target branch (`--base-ref`, default the default branch); head and base SHAs available, the PR number and title are not |
+| `workflow_dispatch` | Yes, by name | Selected with `--workflow` or a profile's `workflow:`; `inputs.*` is unsupported |
+| `pull_request_target`, `schedule`, `merge_group`, `release`, `workflow_run`, `issue_comment` and others | No | Such workflows are simply not selected. `pull_request_target` exists to run with secrets on fork code, which EasyCI never does |
+| `workflow_call` | Not as an event | Relevant only as reusable workflows (section 14.4, Phase 5) |
 
-## 16. Roadmap
+### 14.3 Runner labels
 
-| Phase | Goal | Contents | Exit condition |
-|---|---|---|---|
-| **MVP** | JuliaFlow PR profile runs unattended and reports to the PR | Section 14 | Criteria 1-18 pass; three consecutive unattended PR runs on real commits |
-| **Phase 1: Native import** | Run `web` and `julia` by translating their steps through the `wsl` backend, no delegation | `download-artifact`, simple matrices, `contains`/`startsWith`/`hashFiles`, local workspace caches for npm and the Julia depot, `skip_steps`; move Jenkins scaffold to `legacy/jenkins/`; retire JuliaFlow's `workflows.json` parity check for those two jobs | `web` and `julia` results identical to delegated runs on the same commit across 5 commits; wall time not worse than delegated |
-| **Phase 2: Humans and agents** | Non-programmer and agent ergonomics | `easyci setup` wizard, Desktop launcher, localhost dashboard (status sentence, live log, "Run checks" button, run history), `easyci watch` polling for new PR heads, PR comment with `explain` text and metrics delta, `easyci mcp` server, `target_url` in statuses | Owner runs and reads a result with no terminal; an agent uses only MCP tools for a full cycle |
-| **Phase 3: Data science and releases** | Long-running, reproducible, promotable | `docker:` backend (if Docker is repaired) with `services:` for PostgreSQL so the release gate no longer needs delegation; artifact store with size threshold; `data:` hashes; GPU check; `promote` with fail-closed lock and never-overwrite; metrics comparison across runs | Release-candidate profile runs natively and promotes into a durable folder with a verified receipt |
-| **Phase 4: Team** | Second machine, richer GitHub | Shared `easyci.yml` conventions, machine labels in contexts (`easyci/web@machine`), optional GitHub App for Check Runs with annotations, Dagger or Podman backend evaluation | Two machines report on the same PR without conflicting |
+| Label | Today | Phase 5 |
+|---|---|---|
+| `ubuntu-*` (including `ubuntu-latest`, `ubuntu-24.04`) | The project's `backend`, else the PC's default, else `wsl` | Unchanged. `*-arm` variants should become unsupported, because the WSL backends are x64 and would run them silently on the wrong architecture |
+| `windows-*` | `native` | Unchanged |
+| `macos-*` | Unsupported | Unsupported; EasyCI has no macOS host (section 18) |
+| `self-hosted` and third-party labels (`depot-*`, `namespace-*`, `blacksmith-*`, `buildjet-*`) | Unsupported unless `easyci.yml` sets the job's `backend` | `runner_labels` mapping (section 16.1) |
+| An expression other than a matrix value | Unsupported | Unchanged |
 
-## 17. Risks and open questions
+A job's `backend` in `easyci.yml` always wins over its label.
 
-Risks:
+### 14.4 Action version policy and what is honestly unsupported
+
+Today the mapped actions are accepted only at the major versions EasyCI was written against:
+checkout `v3`-`v5`, cache and artifacts `v3`/`v4` (the setup actions accept any ref). Popular
+repositories have moved on: they use `checkout@v5`/`v6`, `upload-artifact@v5`-`v7`, and many pin
+every action to a full commit SHA for supply-chain safety. In the survey this policy blocked 174
+action uses.
+
+**Proposed policy (being implemented in a parallel change; this is the rule it must meet):**
+
+1. Any tag (`v4`, `v4.2.1`, `v7`) or full 40-character commit SHA of a mapped action is accepted.
+   EasyCI implements the behaviour itself and never downloads the action, so the ref does not
+   change what runs. Branch refs (`@main`) are accepted on the same reasoning and noted in the plan.
+2. The ref is recorded in `plan.json`, so the evidence shows what the workflow asked for.
+3. The safety net moves from the version to the **inputs**: every `with:` input of a mapped action
+   is either implemented, explicitly ignored (with a note in the plan) or unsupported, as setup-uv
+   already does. An input added in a newer major version that EasyCI does not know is therefore
+   reported, never dropped silently.
+4. Where major versions differ in behaviour EasyCI implements (for example upload-artifact v4's
+   rule that names are unique within a run), EasyCI follows the newest behaviour and says so in the
+   plan.
+
+What remains unsupported, measured by the survey (jobs affected out of 559; a job can have several
+blockers):
+
+| Blocker | Jobs | Status |
+|---|---|---|
+| Action version policy (checkout/cache/artifact versions, SHA pins) | 174 uses | Fix in progress (above) |
+| `dtolnay/rust-toolchain` | 69 | Phase 5: verify like the other setup actions (toolchain name, components, targets) |
+| macOS runners | about 48 | Out of scope (no macOS host) |
+| Job-level `continue-on-error` | 42 | Phase 5: honour it (literal or matrix expression), as GitHub does |
+| Reusable workflow calls (`jobs.<id>.uses`) | 40 | Phase 5: local `./.github/workflows/x.yml` only |
+| Third-party runner labels (`depot-*`, `namespace-*`) | several repos | Phase 5: `runner_labels` |
+| Function name case (`toJson`, `fromJson`) | several repos | Phase 5: case-insensitive names |
+| `pnpm/action-setup`, `ruby/setup-ruby`, `actions/setup-dotnet` | several repos | Phase 5: verification |
+| Local composite actions (`uses: ./.github/actions/x`) | several repos | Phase 5: expand their `run:` and mapped steps inline |
+| `secrets.*` | 5 repos | Not planned (section 16.2) |
+| `docker/setup-*`, `docker/build-push-action` | several repos | Not planned; Podman covers `container:`/`services:` only |
+| `codecov/codecov-action`, `github/codeql-action` | several repos | Not planned: they upload to hosted services and need tokens. `skip_steps` is the answer |
+| Service `options` other than health checks, service `volumes` | several repos | Revisit after Phase 5 |
+
+### 14.5 Escape hatches
+
+A job that cannot run as written can still be brought under EasyCI without changing the workflow:
+
+| Hatch | Use it when |
+|---|---|
+| `skip: true` | The job only makes sense on hosted Actions (a gate, a title check, an "all green" aggregate) |
+| `skip_steps: [index or name]` | One step uploads to a hosted service (coverage, CodeQL) and the rest of the job is useful |
+| `command:` | The job is better run by the project's own script; every step is replaced |
+| `when: always` | The workflow's `if:` depends on something only hosted Actions decide |
+| `toolchains: {<tool>: ignore}` | The version is chosen another way (a matrix selected by a `setup:` hook) |
+| `setup:` / `cleanup:` | The environment needs preparing per job (PATH, swap, cold caches) |
+| `backend:` | The job's label is not one EasyCI maps |
+| `github_token: none` | A step reads `github.token` only for rate limits |
+
+Every hatch is recorded in the plan and the evidence, so a reader can see exactly what was not run
+as GitHub would have run it.
+
+## 15. Environment provisioning
+
+### 15.1 What onboarding taught
+
+EasyCI verifies toolchains; it does not install them. Onboarding Ithax showed that this is where
+almost all the effort of adopting EasyCI goes. The workflow imported with two small changes; the
+distro took most of a day:
+
+- **One WSL distro per project.** Projects need different and conflicting versions (Ithax: Python
+  3.11 and 3.13, uv, Node 22, Rust with rustfmt and clippy, Tauri's Linux packages, WebKitWebDriver,
+  Xvfb; JuliaFlow: Node 25, Julia 1.12, PostgreSQL 16). A distro per project keeps them apart and
+  can be thrown away and rebuilt.
+- **Keep Windows off the PATH.** WSL appends Windows' folders to PATH by default, so a Windows
+  `python` or `npm` can be picked up instead of the distro's. `[interop] appendWindowsPath=false` in
+  the distro's `/etc/wsl.conf` prevents it.
+- **WSLg breaks Xvfb.** WSLg mounts `/tmp/.X11-unix` read-only in every distro, so tests that start
+  Xvfb fail with "Xvfb did not start". A distro that needs no WSLg display can remove the mount at
+  start with a `[boot] command` in `/etc/wsl.conf`.
+- **A version matrix on one distro.** One `python3` cannot be both 3.11 and 3.13. `setup-python`
+  puts the requested version first on PATH on GitHub; on EasyCI this needed a `setup:` hook and
+  `toolchains: {python: ignore}`.
+- **Memory is shared.** Every distro runs in one WSL VM whose size is set globally in
+  `.wslconfig`; heavy jobs may need swap through `setup:`.
+
+### 15.2 Proposed: `easyci setup --provision` (designed, not built)
+
+`easyci setup` already detects stacks and picks a backend. The proposal extends it to generate a
+**provisioning script** for a project's distro from what the workflows ask for:
+
+1. **Inputs.** The plan of every selected job: the setup actions and their versions (every value of
+   a matrix, not only the first), `rust-toolchain.toml` and similar pin files, services, and a small
+   table of known system packages keyed by what the steps run (for example `xvfb-run` → `xvfb`;
+   Playwright → its `install-deps` list; Tauri → `libwebkit2gtk-4.1-dev` and friends;
+   `services: postgres` → `postgresql`). `apt-get install` lines already in the workflow's steps are
+   collected too, because they will otherwise need root or passwordless `sudo` at run time.
+2. **Output.** A readable shell script, `provision-<distro>.sh`, written next to the project's
+   `easyci.yml` (or under `%EASYCI_HOME%` for a registered config), plus the `/etc/wsl.conf` it
+   installs, plus the exact Windows command that creates the distro (`wsl --install` of a named
+   Ubuntu release, or `wsl --import` from a downloaded image). Each tool comes from its standard
+   installer (uv for Python versions, NodeSource or a Node tarball, rustup with the listed
+   components, juliaup, the Go tarball, Temurin for Java).
+3. **WSL settings by default:** `appendWindowsPath=false`; the `/tmp/.X11-unix` fix when Xvfb is
+   needed; `systemd` only when a service needs it; the default user recorded.
+4. **Safety.** EasyCI shows the script and never runs it without an explicit `--apply`. The script
+   is idempotent (it can be run again after the workflow changes), downloads only from the tools'
+   official sources, and logs what it installed. `easyci doctor --repo` then checks the distro
+   against the plan, and the run's toolchain probe records the versions as now.
+5. **Matrix selection in EasyCI itself.** Instead of a `setup:` hook, `setup-python` and
+   `setup-node` with a version that is installed alongside others (for example `python3.11` next
+   to `python3.13`) are satisfied by EasyCI putting that version first on PATH for the job:
+   "select, do not install". Ithax's hook then disappears.
+
+This is a Phase 5 item. Its success measure is the third adopter (section 19): the distro should
+be built from the generated script with at most small hand edits, which are then fed back into the
+package table.
+
+## 16. Runner-label mapping and secrets
+
+### 16.1 Runner-label mapping (proposed)
+
+Many repositories run on third-party hosted runners with their own labels (`depot-ubuntu-24.04`,
+`namespace-profile-default`, `blacksmith-4vcpu-ubuntu-2404`) or on `self-hosted` labels. Today
+each such job needs a `backend:` override in `easyci.yml`. The proposal is one top-level key that
+maps label patterns to backends:
+
+```yaml
+runner_labels:
+  depot-ubuntu-*: wsl                        # the project's default WSL distro
+  blacksmith-*-ubuntu-*: wsl:my-project-ci
+  namespace-profile-*: wsl
+  [self-hosted, gpu]: wsl:gpu-distro         # all of these labels must be present
+  depot-macos-*: unsupported                 # say so explicitly
+```
+
+Rules: patterns are matched in order against a job's labels, first match wins; a list entry
+matches when the job has all of its labels; the values are backend ids or `unsupported`; the
+built-in rules for `ubuntu-*`, `windows-*` and `macos-*` apply after the mapping; a job's own
+`backend:` override still wins. The chosen mapping is recorded in the plan. The PC's `config.yml`
+may hold the same key for labels that describe the PC rather than the project.
+
+### 16.2 Secrets policy
+
+EasyCI never reads GitHub secrets, variables or tokens, and never asks for them.
+
+- `secrets.*`, `vars.*` and `inputs.*` stay unsupported. A job that needs a secret (a deploy, a
+  coverage upload, a registry push) is skipped, has the step skipped, or is replaced by a command.
+- Two host values may be passed into a job, both by the project's explicit choice and both masked
+  in logs: variables named in `required_env` (the run refuses to start if one is missing), and the
+  host's `GITHUB_TOKEN` as `github.token` when `github_token: env` is set. `github_token: none`
+  makes `github.token` an empty string for scripts that only use it for rate limits. Without either
+  setting, a job that reads `github.token` is unsupported.
+- The token is added by the supervisor at run time and is never stored in the plan or the
+  evidence. Container and service settings cannot read it, because they are resolved before the
+  run has one.
+- Nothing else from the host environment reaches a step: the environment is constructed, not
+  inherited.
+
+## 17. Delivered scope and acceptance criteria
+
+The MVP and Phases 1-4 are complete. The 18 MVP acceptance criteria of draft 2 all pass; evidence
+for each is in [docs/status.md](../status.md). The numbering is kept because tests cite it.
+
+| # | Criterion (short) | Result |
+|---|---|---|
+| 1 | Doctor reports the host and gives fixes | Passed |
+| 2 | `run` returns a run id fast | Passed |
+| 3 | The run survives its launcher (closed console, killed agent session) | Passed |
+| 4 | Unattended JuliaFlow PR profile | Passed |
+| 5 | Statuses on the commit | Passed |
+| 6 | Orphan reaping | Passed |
+| 7 | Queue and `--no-queue` | Passed |
+| 8 | Stall marking and stall kill | Passed |
+| 9 | Timeout kills the process group | Passed |
+| 10 | Cancel | Passed |
+| 11 | Plan import of JuliaFlow | Passed |
+| 12 | Unsupported is honest | Passed |
+| 13 | Toolchain verification | Passed |
+| 14 | Evidence sealed and verified | Passed |
+| 15 | JSON discipline | Passed |
+| 16 | Plain status sentence | Passed |
+| 17 | Redaction | Passed |
+| 18 | Unit tests under 60 seconds without WSL or `gh` | Passed (about 35 s) |
+
+Known limitations of what was delivered are listed in docs/status.md and are reflected in
+sections 14-16 above.
+
+## 18. Non-goals
+
+- **No fork pull requests**, ever, automatically: their code would run on the owner's PC.
+- **No server**, no multi-machine scheduling, no fleet. Each PC runs its own queue, one run at a
+  time.
+- **No macOS or Linux host.** EasyCI runs on Windows; Linux jobs run in WSL. macOS jobs stay
+  unsupported.
+- **Not a sandbox** for untrusted code.
+- **No GitHub secrets** (section 16.2), and no actions that only make sense with them
+  (deployments, registry pushes, hosted coverage and code-scanning uploads).
+- **Not a full Actions emulator.** EasyCI implements the actions and keys it maps; it never
+  downloads and executes marketplace JavaScript or Docker actions.
+- **No GitHub App, no Check Runs, no webhooks** (the owner's decision; statuses through `gh` need no
+  app, no private key and no inbound network).
+- **No deployment.** Promotion into a local release folder is the end of the line.
+- Not a replacement for pre-commit hooks or a project's own test runner; not a Jenkins migration
+  tool.
+
+Draft 2 listed reusable workflows and composite actions as non-goals. Local ones
+(`./.github/workflows/x.yml`, `./.github/actions/x`) are now roadmap items (Phase 5), because they
+are common in real repositories and EasyCI can expand them from the tested commit without fetching
+anything. Reusable workflows and actions from other repositories remain out of scope.
+
+## 19. Roadmap
+
+| Phase | Goal | Result |
+|---|---|---|
+| **MVP** | JuliaFlow's PR profile runs unattended and reports | Delivered. Criteria 1-18 pass; three consecutive unattended PR runs on real commits (5484bf6, ed7ec11, 846a025) |
+| **Phase 1: Native import** | Run JuliaFlow's jobs from their own steps | Delivered. Native `web` and `julia` gave the same verdicts as the delegated runner on 5 commits; JuliaFlow's own runner was retired |
+| **Phase 2: Humans and agents** | Setup, launchers, dashboard, watch, PR comment, MCP | Delivered. The owner started a run from the dashboard and read the result there (run 20261115-192555-9ef9, 72 minutes, all green) |
+| **Phase 3: Data science and releases** | Containers, services, artifact store, data hashes, promotion | Delivered with Podman instead of Docker. JuliaFlow's release candidate ran natively in 56 minutes and was promoted with a verified receipt |
+| **Phase 4: Team** | Machine labels, team guide, container evaluation | Delivered, with two simulated machines (the real second-PC check was skipped by the owner). GitHub App declined by the owner |
+| **Phase 5: Broad compatibility** | Most Linux and Windows jobs of ordinary repositories run without hand work | Proposed (below) |
+
+### 19.1 Phase 5: Broad compatibility
+
+Contents, in the order of jobs unblocked per unit of work:
+
+1. **Action version policy** (section 14.4): any tag or full SHA of a mapped action; inputs as the
+   safety net. In progress in a parallel change.
+2. **Job-level `continue-on-error`**, literal or from a matrix value, with GitHub's result rules (the
+   job's failure does not fail the run or `needs`).
+3. **Case-insensitive function names** in expressions.
+4. **More setup actions, verified not installed:** `dtolnay/rust-toolchain` (toolchain, components,
+   targets, also `rust-toolchain.toml`), `pnpm/action-setup`, `ruby/setup-ruby` (with
+   `.ruby-version`), `actions/setup-dotnet`. Version-file inputs for the existing setup actions
+   (`.nvmrc`, `.python-version`) where the file is read at the tested commit.
+5. **Reusable workflows from the same repository** (`jobs.<id>.uses: ./.github/workflows/x.yml`):
+   the called workflow's jobs are expanded inline with its `with:` values as `inputs.*` (literals
+   and known contexts only); `secrets: inherit` makes the jobs unsupported only if they read a
+   secret.
+6. **Local composite actions** (`uses: ./.github/actions/x`): their `run:` and mapped steps are
+   expanded inline, with `inputs.*` from `with:` and outputs mapped back.
+7. **`runner_labels`** (section 16.1) and `*-arm` labels made explicitly unsupported.
+8. **Provisioning generator and matrix selection** (section 15.2).
+
+**Exit condition.** Both of the following:
+
+1. **Survey share.** The 20-repository planner survey of 2026-12-05 is run again on the same
+   repositories (the script is in the owner's notes, not in this repository; the repositories'
+   current default branches are used and the date recorded). A job counts as *runnable* when the
+   planner reports no unsupported reason for it with no `easyci.yml` other than a default backend.
+   The denominator is all surveyed jobs minus jobs on macOS runners and minus jobs that read
+   `secrets.*` (both counted by the script), because Phase 5 does not aim at them. **Target: at
+   least 40% of that denominator runnable, and at least 15 of the 20 repositories with at least one
+   runnable job.** Today's figures on the same definition are about 2% (11 jobs), rising to about
+   13% (63 of roughly 480) once the version policy lands.
+2. **A third real project.** A third repository, not JuliaFlow or Ithax and chosen by the owner,
+   runs green on EasyCI with reporting on: three consecutive unattended runs whose verdicts match
+   its hosted CI on the same commits, with its distro built from the generated provisioning script.
+
+Why 40%. The survey counted blockers per job, and many jobs have more than one, so the gains do not
+simply add up. After the version policy, the four largest remaining blockers that Phase 5 addresses
+are rust-toolchain (69 jobs), job-level `continue-on-error` (42), reusable workflows (40) and the
+smaller setup actions and label mappings together. If roughly half of the jobs they touch have no
+other blocker, Phase 5 adds about 120-130 jobs to the 63, which is about 40% of a denominator near
+480. That is ambitious enough to force the general work (versions, inputs, composite expansion) and
+honest about what stays out (codecov, CodeQL, Docker build actions, secrets). If the first re-run
+after items 1-4 shows the overlap assumption was badly wrong, the target is revised once, with the
+owner's agreement and the measured numbers written into this section, rather than quietly.
+
+A planner-runnable job is not a passing job: toolchains are verified at run time. That is why the
+exit condition also needs a real third project, end to end.
+
+## 20. Risks, open questions and decisions
+
+### 20.1 Risks
 
 | Risk | Impact | Mitigation |
 |---|---|---|
-| Windows detachment still loses the supervisor in some harness (Job objects forbidding breakaway) | The core promise fails | Two launch paths (detached, `schtasks`), both covered by criterion 3; `launch` recorded so failures are diagnosable |
-| Stall false positives on quiet Julia phases | Alarming status, or a killed good run if `kill` is set | Default `mark`, generous per-job defaults, wizard sets 45 min for Julia jobs |
-| Semantic drift from real Actions (shell flags, env, expression edge cases) | "Passes locally, fails hosted" or vice versa | Small explicit subset; `unsupported` instead of guesses; hosted Actions can be re-enabled for a final check on a release branch |
-| `gh` token scope or expiry | No statuses | `doctor` checks scope; posting failures never fail the run; `easyci report` retries |
-| WSL I/O on `/mnt` | Jobs several times slower | Workspace on ext4 inside the distro; only logs cross the boundary |
-| Disk growth from bundles and logs | Full drive | Retention 20 runs per project, `easyci clean`, size shown in `list` |
-| Docker stays broken | No `docker:` backend, release gate stays delegated | Phase 3 is gated on Docker health; nothing in MVP needs it |
-| Single PC: sleep, reboots, updates | Interrupted runs | Sleep prevention; reaper marks `interrupted` and the status says to re-run; `watch` can auto-requeue in Phase 2 |
-| Someone starts JuliaFlow's runner by hand while EasyCI also runs | Two heavy suites compete for RAM and the same distro; the EasyCI queue cannot see the manual run | `doctor` and `preparing` look for live `jfci-*` summaries (`status: running` with a live process) and warn; a project may declare `busy_paths` globs that make EasyCI wait |
-| Legacy Jenkins scaffold rots in the repo | Confusion for future agents | Moved under `legacy/`, README says it is frozen, no tests run by default |
+| Wider version acceptance hides a behaviour change in a newer action version | A job passes locally that fails hosted | Inputs as the safety net (section 14.4); unknown inputs reported; newest behaviour followed and noted |
+| Expanding reusable workflows and composite actions grows the importer's surface | Subtle semantic drift | Local files only; expansion recorded in the plan; unsupported for anything not literal |
+| Provisioning scripts install software on the user's PC | A broken or surprising distro | Script shown before running, `--apply` required, one disposable distro per project, official sources only |
+| Semantic drift from real Actions (shells, env, expression edge cases) | "Passes locally, fails hosted" | `unsupported` instead of guesses; compare with hosted CI before turning reporting on (adoption guide) |
+| Windows detachment fails in a new harness | Runs die with their caller | Two launch paths; `launch` recorded; criterion 3 tests |
+| Stall false positives on quiet phases | Alarming status, or a killed run with `kill` | Default `mark`; per-job limits |
+| WSL VM memory shared by all distros | Out-of-memory kills in heavy jobs | Swap and heap hints through `setup:`; documented in the adoption guide |
+| `gh` token scope or expiry | No statuses | `doctor` checks scope; posting never fails a run; `easyci report` retries |
+| Disk growth (bundles, logs, caches, artifacts) | Full drive | Retention, `cache_limit_gb`, the artifact store, `easyci clean` |
+| Single PC: sleep, reboots, updates | Interrupted runs | Sleep prevention; reaper; re-run, or `watch` queues the next head |
+| Only one real machine verified | A two-PC setup may surprise | Simulated two-machine tests; machine labels keep contexts apart |
 
-Open questions for the owner:
+### 20.2 Open questions for the owner
 
-1. `EASYCI_HOME` default: `%USERPROFILE%\EasyCI` (visible) or `%LOCALAPPDATA%\EasyCI` (hidden)?
-   This spec assumes visible.
-2. Should `easyci run` default to `--wait` for humans (blocking window with a verdict) and
-   detached for `--json`? This spec says detached always, with `--wait` opt-in, so behaviour never
-   depends on who is calling.
-3. Retention default of 20 runs: is that enough given JuliaFlow's bundles (~tens of MB each)?
-4. Should `easyci watch` (Phase 2) auto-run every push to every branch, or only PR heads?
-5. Is a PR comment (needs no extra scope beyond `repo`) wanted, or are statuses enough until the
-   dashboard exists?
-6. The `release-candidate` profile and `delivery.mjs` promotion: keep delegated until Phase 3, or
-   bring `promote` forward?
-7. Machine name in status descriptions: fine to expose `AKSHAY-PC` on a private repo?
+1. **Phase 5 target.** Is 40% of Linux/Windows non-secret jobs (and 15 of 20 repositories) the right
+   bar, or should Phase 5 aim lower and ship sooner?
+2. **Third project.** Which repository should be the third adopter? A public one with a Rust or
+   Node matrix would exercise the most Phase 5 items.
+3. **Branch refs.** Should `@main`-style action refs be accepted like tags and SHAs, or reported
+   unsupported because they change under the project's feet?
+4. **Provisioning.** Should `easyci setup --provision --apply` be allowed to run the script, or
+   should it only ever be shown, with the owner running it by hand?
+5. **Secrets.** Should a step that reads `secrets.NAME` be satisfiable from a host variable the
+   project lists in `required_env` (masked, never stored), or stay unsupported as today?
+6. **Status references.** `docs/status.md` cites draft 2's section numbers 14 and 16; should it be
+   updated to 17 and 19 when this draft is approved?
 
-Reviewer's recommended answers (used for the build unless the owner says otherwise): 1 visible
-`%USERPROFILE%\EasyCI`; 2 detached always, `--wait` opt-in, and the Phase 2 Desktop launcher uses
-`--wait`; 3 keep 20 runs, revisit after measuring; 4 PR heads only; 5 statuses only for now;
-6 keep promotion delegated to `delivery.mjs` until Phase 3; 7 yes, the machine name is shown
-(private repo, and it makes "which PC ran this" obvious once there are two).
+### 20.3 Decisions taken
 
-## 18. Where this spec diverges from the proposed direction
-
-The proposed direction was adopted in full on: Jenkins off the critical path and frozen as
-legacy; a Python stdlib+PyYAML single-CLI engine; detached supervisor with heartbeat, stall
-detection, one-at-a-time queue and reaper; direct reading of `.github/workflows` with honest
-`unsupported`; `wsl`/`native` backends with `docker` later; commit statuses through `gh`; `--json`
-everywhere; plain-language status and doctor; trusted-code-only security; evidence sealing; the
-data-science items; JuliaFlow as first adopter. Divergences, each with the reason:
-
-1. **Stall does not kill by default.** Proposed: stall -> `stalled`, optional kill. Here the
-   default is mark-only and the hard timeout is the only default killer. Julia precompilation
-   and long test suites are legitimately silent for 10-30 minutes; an unattended run that gets
-   killed for being quiet is worse than one that is labelled "quiet". `stall_action: kill` exists
-   for projects that want it.
-2. **`easyci.yml` is required for JuliaFlow, not optional.** Its `execution-policy` gate makes
-   a literal import skip every job. The spec keeps the literal reading honest (criterion 11) and
-   makes `skip: true` + `when: always` the documented fix, rather than teaching the importer a
-   JuliaFlow-specific exception.
-3. **Delegation is per job, via `wsl.mjs --job <name>`, not one profile-level override.** The
-   runner already supports `--job`; per-job delegation gives one GitHub context per job, per-job
-   timeouts and stalls, and per-job evidence without parsing another tool's summary to split
-   results. The cost (three bundles, three preflights) is seconds against hours of tests.
-4. **Detachment has two launch paths.** `DETACHED_PROCESS` alone is not enough when the caller
-   sits inside a Job object that kills children on close, which agent harnesses commonly do.
-   `CREATE_BREAKAWAY_FROM_JOB` with a `schtasks` fallback is specified, and criterion 3 tests
-   closing a real console and a real agent session, not just `Popen` returning.
-5. **Sleep prevention is in the supervisor.** Not in the proposal, but a 3-hour job on a
-   Windows 11 Home laptop-class PC that goes to sleep is the next most likely way to get a stuck
-   `running`. One `ctypes` call.
-6. **The WSL workspace lives inside the distro, not on `/mnt`.** Performance, and the JuliaFlow
-   runner already does this; the proposal did not say.
-7. **`GITHUB_ACTIONS` is deliberately not set.** Code that branches on it should learn it is on
-   EasyCI (`EASYCI=1`), consistent with honest platform labels.
-8. **Matrix expansion moves to Phase 1.** The expression evaluator knows `matrix.*`, but
-   expansion with `include`/`exclude` rules is more code than the MVP needs; JuliaFlow has no
-   matrices.
-9. **`verify`, `report`, `wait` and `plan` are added to the command list.** `wait` gives agents a
-   blocking call with result exit codes without making `status` lie with its exit code; `plan`
-   lets an agent see what will happen before spending hours; `report` and `verify` make the
-   GitHub and evidence promises checkable.
+| Decision | When | Note |
+|---|---|---|
+| Jenkins frozen under `legacy/jenkins/`, not converted | Phase 1 | Section 4 |
+| `EASYCI_HOME` visible at `%USERPROFILE%\EasyCI` | MVP | Draft 2 open question 1 |
+| Runs always detached; `--wait` opt-in; the Desktop launcher waits | MVP | Draft 2 open question 2 |
+| Retention 20 runs per project, configurable | MVP | Draft 2 open question 3 |
+| `watch` runs PR heads only, own PRs by default, never forks | Phase 2 | Draft 2 open question 4 |
+| PR comment exists but is opt-in (`pr_comment`) | Phase 2 | Draft 2 open question 5 |
+| Promotion built into EasyCI (`easyci promote`) | Phase 3 | Draft 2 open question 6 |
+| Machine name shown in status descriptions; labels opt-in | MVP, Phase 4 | Draft 2 open question 7 |
+| Stall marks by default, does not kill | MVP | Julia precompilation is legitimately quiet |
+| `GITHUB_ACTIONS` not set | MVP | Honest platform labels |
+| Podman, not Docker, for containers; Dagger not adopted | Phase 3-4 | `docs/evaluations/container-backends.md` |
+| Native translation over delegation for JuliaFlow | Phase 1 | JuliaFlow's runner retired |
+| No GitHub App or Check Runs | Phase 4 | Owner's decision |
+| Second real PC check skipped | Phase 4 | Owner's decision; simulated instead |
+| `github.token` only by opt-in (`none` or `env`), never stored | After Phase 4 | For Ithax's `package` job |
+| Ithax reporting turned on | 2026-12 | Every code job matched GitHub on 62abe60 |
