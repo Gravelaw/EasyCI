@@ -30,6 +30,7 @@ GITHUB = {('sha',), ('ref',), ('ref_name',), ('ref_type',), ('head_ref',), ('bas
           # Parsed always; workflow.py refuses it unless easyci.yml sets github_token (none or env).
           ('token',)}
 CONTEXTS = ('github', 'env', 'runner', 'needs', 'steps', 'matrix', 'strategy', 'job')
+CANONICAL = {name.lower(): name for name in (*STATUS, *FUNCTIONS)}
 # github.token: EasyCI has none of GitHub's, so the parser refuses it unless easyci.yml sets
 # github_token (none or env); `used` records whether anything parsed since the last reset read it.
 _GITHUB_TOKEN = {'allowed': False, 'used': False}
@@ -168,6 +169,7 @@ class Parser:
                     self.take()
                     args.append(self.or_())
             self.take(')')
+            value = CANONICAL.get(value.lower(), value)  # function names are case-insensitive, as on GitHub
             if value in STATUS and not args:
                 return ('call', value)
             low, high = FUNCTIONS.get(value, (None, None))
