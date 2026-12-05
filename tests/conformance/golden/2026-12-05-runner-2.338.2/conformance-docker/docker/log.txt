@@ -1,0 +1,253 @@
+Current runner version: '2.338.2'
+##[group]Runner Image Provisioner
+Hosted Compute Agent
+Version: 20261111.635
+Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+Build Date: 2026-11-11T01:49:01Z
+Worker ID: {7496878e-5e05-425d-98d4-d4b2ac68bf5f}
+Region: us-east-1
+Cloud: AWS
+##[endgroup]
+##[group]Operating System
+Ubuntu
+24.04.5
+LTS
+##[endgroup]
+##[group]Runner Image
+Image: ubuntu-24.04
+Version: 20261129.29.1
+Included Software: https://github.com/actions/runner-images/blob/ubuntu24/20261129.29/images/ubuntu/Ubuntu2404-Readme.md
+Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu24%2F20261129.29
+##[endgroup]
+##[group]GITHUB_TOKEN Permissions
+Contents: read
+Metadata: read
+##[endgroup]
+Secret source: Actions
+Cache mode: write
+Prepare workflow directory
+Prepare all required actions
+Getting action download info
+Download action repository 'actions/checkout@v7' (SHA:3d3c42e5aac5ba805825da76410c181273ba90b1)
+Download action repository 'actions/upload-artifact@v7' (SHA:cf430e030ddbb5b0abf93d22962f4752f3646cd9)
+Complete job name: docker
+##[group]Pull down action image 'alpine:3.20'
+##[command]/usr/bin/docker pull alpine:3.20
+3.20: Pulling from library/alpine
+25f1d6b1951a: Pulling fs layer
+25f1d6b1951a: Download complete
+25f1d6b1951a: Pull complete
+Digest: sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc
+Status: Downloaded newer image for alpine:3.20
+docker.io/library/alpine:3.20
+##[endgroup]
+##[group]Run actions/checkout@v7
+with:
+  repository: Gravelaw/EasyCI
+  token: ***
+  ssh-strict: true
+  ssh-user: git
+  persist-credentials: true
+  clean: true
+  sparse-checkout-cone-mode: true
+  fetch-depth: 1
+  fetch-tags: false
+  show-progress: true
+  lfs: false
+  submodules: false
+  set-safe-directory: true
+  allow-unsafe-pr-checkout: false
+##[endgroup]
+Syncing repository: Gravelaw/EasyCI
+##[group]Getting Git version info
+Working directory is '/home/runner/work/EasyCI/EasyCI'
+[command]/usr/bin/git version
+git version 2.56.1
+##[endgroup]
+Temporarily overriding HOME='/home/runner/work/_temp/8b7f3773-7f82-4127-b7f5-88f8120c6ea6' before making global git config changes
+Adding repository directory to the temporary git global config as a safe directory
+[command]/usr/bin/git config --global --add safe.directory /home/runner/work/EasyCI/EasyCI
+Deleting the contents of '/home/runner/work/EasyCI/EasyCI'
+##[group]Determining repository object format
+##[endgroup]
+##[group]Initializing the repository
+[command]/usr/bin/git init /home/runner/work/EasyCI/EasyCI
+hint: Using 'master' as the name for the initial branch. This default branch name
+hint: will change to "main" in Git 3.0. To configure the initial branch name
+hint: to use in all of your new repositories, which will suppress this warning,
+hint: call:
+hint:
+hint: 	git config --global init.defaultBranch <name>
+hint:
+hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+hint: 'development'. The just-created branch can be renamed via this command:
+hint:
+hint: 	git branch -m <name>
+hint:
+hint: Disable this message with "git config set advice.defaultBranchName false"
+Initialized empty Git repository in /home/runner/work/EasyCI/EasyCI/.git/
+[command]/usr/bin/git remote add origin https://github.com/Gravelaw/EasyCI
+##[endgroup]
+##[group]Disabling automatic garbage collection
+[command]/usr/bin/git config --local gc.auto 0
+##[endgroup]
+##[group]Setting up auth
+Removing SSH command configuration
+[command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+[command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+Removing HTTP extra header
+[command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+[command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+Removing includeIf entries pointing to credentials config files
+[command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+[command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+[command]/usr/bin/git config --file /home/runner/work/_temp/git-credentials-e92fc938-4da2-44e5-987b-41810c179ded.config http.https://github.com/.extraheader AUTHORIZATION: basic ***
+[command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/EasyCI/EasyCI/.git.path /home/runner/work/_temp/git-credentials-e92fc938-4da2-44e5-987b-41810c179ded.config
+[command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/EasyCI/EasyCI/.git/worktrees/*.path /home/runner/work/_temp/git-credentials-e92fc938-4da2-44e5-987b-41810c179ded.config
+[command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git.path /github/runner_temp/git-credentials-e92fc938-4da2-44e5-987b-41810c179ded.config
+[command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git/worktrees/*.path /github/runner_temp/git-credentials-e92fc938-4da2-44e5-987b-41810c179ded.config
+##[endgroup]
+##[group]Fetching the repository
+[command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +8713a5cb8af428b6e30a6dc249c75191cc3e8b77:refs/remotes/origin/main
+From https://github.com/Gravelaw/EasyCI
+ * [new ref]         8713a5cb8af428b6e30a6dc249c75191cc3e8b77 -> origin/main
+[command]/usr/bin/git branch --list --remote origin/main
+  origin/main
+[command]/usr/bin/git rev-parse refs/remotes/origin/main
+8713a5cb8af428b6e30a6dc249c75191cc3e8b77
+##[endgroup]
+##[group]Determining the checkout info
+##[endgroup]
+[command]/usr/bin/git sparse-checkout disable
+[command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+##[group]Checking out the ref
+[command]/usr/bin/git checkout --progress --force -B main refs/remotes/origin/main
+Switched to a new branch 'main'
+branch 'main' set up to track 'origin/main'.
+##[endgroup]
+[command]/usr/bin/git log -1 --format=%H
+8713a5cb8af428b6e30a6dc249c75191cc3e8b77
+##[group]Run ./tests/conformance/actions/docker-probe
+with:
+  label: dockerfile
+##[endgroup]
+##[group]Building docker image
+Dockerfile for action: '/home/runner/work/EasyCI/EasyCI/./tests/conformance/actions/docker-probe/Dockerfile'.
+##[command]/usr/bin/docker build -t 4f147d:1edaf98fe7d9430f8e0b0e97074df6a4 -f "/home/runner/work/EasyCI/EasyCI/./tests/conformance/actions/docker-probe/Dockerfile" "/home/runner/work/EasyCI/EasyCI/tests/conformance/actions/docker-probe"
+#0 building with "default" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 129B done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/library/alpine:3.20
+#2 DONE 0.0s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 2B done
+#3 DONE 0.0s
+
+#4 [1/2] FROM docker.io/library/alpine:3.20
+#4 DONE 0.0s
+
+#5 [internal] load build context
+#5 transferring context: 714B done
+#5 DONE 0.0s
+
+#6 [2/2] COPY entrypoint.sh /entrypoint.sh
+#6 DONE 0.0s
+
+#7 exporting to image
+#7 exporting layers done
+#7 writing image sha256:e7faa377ba38a6531e2f2e5ec2b6dae5687631a335aaa25260ac60282a60f184 done
+#7 naming to docker.io/library/4f147d:1edaf98fe7d9430f8e0b0e97074df6a4 done
+#7 DONE 0.0s
+##[endgroup]
+##[command]/usr/bin/docker run --name f147d1edaf98fe7d9430f8e0b0e97074df6a4_107f13 --label 4f147d --workdir /github/workspace --rm -e "INPUT_LABEL" -e "CONF_FROM_ACTION_ENV" -e "HOME" -e "GITHUB_JOB" -e "GITHUB_REF" -e "GITHUB_SHA" -e "GITHUB_REPOSITORY" -e "GITHUB_REPOSITORY_OWNER" -e "GITHUB_REPOSITORY_OWNER_ID" -e "GITHUB_RUN_ID" -e "GITHUB_RUN_NUMBER" -e "GITHUB_RETENTION_DAYS" -e "GITHUB_RUN_ATTEMPT" -e "GITHUB_ACTOR_ID" -e "GITHUB_ACTOR" -e "GITHUB_WORKFLOW" -e "GITHUB_HEAD_REF" -e "GITHUB_BASE_REF" -e "GITHUB_EVENT_NAME" -e "GITHUB_SERVER_URL" -e "GITHUB_API_URL" -e "GITHUB_GRAPHQL_URL" -e "GITHUB_REF_NAME" -e "GITHUB_REF_PROTECTED" -e "GITHUB_REF_TYPE" -e "GITHUB_WORKFLOW_REF" -e "GITHUB_WORKFLOW_SHA" -e "GITHUB_REPOSITORY_ID" -e "GITHUB_TRIGGERING_ACTOR" -e "GITHUB_WORKSPACE" -e "GITHUB_ACTION" -e "GITHUB_EVENT_PATH" -e "GITHUB_ACTION_REPOSITORY" -e "GITHUB_ACTION_REF" -e "GITHUB_PATH" -e "GITHUB_ENV" -e "GITHUB_STEP_SUMMARY" -e "GITHUB_STATE" -e "GITHUB_OUTPUT" -e "GITHUB_ARTIFACTS" -e "GITHUB_ARTIFACTS_LIST" -e "RUNNER_OS" -e "RUNNER_ARCH" -e "RUNNER_NAME" -e "RUNNER_ENVIRONMENT" -e "RUNNER_TOOL_CACHE" -e "RUNNER_TEMP" -e "RUNNER_WORKSPACE" -e "ACTIONS_RUNTIME_URL" -e "ACTIONS_RUNTIME_TOKEN" -e "ACTIONS_CACHE_URL" -e "ACTIONS_RESULTS_URL" -e "ACTIONS_CACHE_MODE" -e "ACTIONS_ORCHESTRATION_ID" -e GITHUB_ACTIONS=true -e CI=true -v "/var/run/docker.sock":"/var/run/docker.sock" -v "/home/runner/work/_temp":"/github/runner_temp" -v "/home/runner/work/_temp/_github_home":"/github/home" -v "/home/runner/work/_temp/_github_workflow":"/github/workflow" -v "/home/runner/work/_temp/_runner_file_commands":"/github/file_commands" -v "/home/runner/work/EasyCI/EasyCI":"/github/workspace" 4f147d:1edaf98fe7d9430f8e0b0e97074df6a4  "first-arg" "dockerfile"
+##[group]Run docker://alpine:3.20
+with:
+  entrypoint: /bin/sh
+  args: -c "env | grep -v -i -E 'token|secret|password|key' | sort > /github/workspace/.conformance-docker/docker-url.env; pwd > /github/workspace/.conformance-docker/docker-url.pwd"
+##[endgroup]
+##[command]/usr/bin/docker run --name alpine320_1fed26 --label 4f147d --workdir /github/workspace --rm -e "INPUT_ENTRYPOINT" -e "INPUT_ARGS" -e "HOME" -e "GITHUB_JOB" -e "GITHUB_REF" -e "GITHUB_SHA" -e "GITHUB_REPOSITORY" -e "GITHUB_REPOSITORY_OWNER" -e "GITHUB_REPOSITORY_OWNER_ID" -e "GITHUB_RUN_ID" -e "GITHUB_RUN_NUMBER" -e "GITHUB_RETENTION_DAYS" -e "GITHUB_RUN_ATTEMPT" -e "GITHUB_ACTOR_ID" -e "GITHUB_ACTOR" -e "GITHUB_WORKFLOW" -e "GITHUB_HEAD_REF" -e "GITHUB_BASE_REF" -e "GITHUB_EVENT_NAME" -e "GITHUB_SERVER_URL" -e "GITHUB_API_URL" -e "GITHUB_GRAPHQL_URL" -e "GITHUB_REF_NAME" -e "GITHUB_REF_PROTECTED" -e "GITHUB_REF_TYPE" -e "GITHUB_WORKFLOW_REF" -e "GITHUB_WORKFLOW_SHA" -e "GITHUB_REPOSITORY_ID" -e "GITHUB_TRIGGERING_ACTOR" -e "GITHUB_WORKSPACE" -e "GITHUB_ACTION" -e "GITHUB_EVENT_PATH" -e "GITHUB_ACTION_REPOSITORY" -e "GITHUB_ACTION_REF" -e "GITHUB_PATH" -e "GITHUB_ENV" -e "GITHUB_STEP_SUMMARY" -e "GITHUB_STATE" -e "GITHUB_OUTPUT" -e "GITHUB_ARTIFACTS" -e "GITHUB_ARTIFACTS_LIST" -e "RUNNER_OS" -e "RUNNER_ARCH" -e "RUNNER_NAME" -e "RUNNER_ENVIRONMENT" -e "RUNNER_TOOL_CACHE" -e "RUNNER_TEMP" -e "RUNNER_WORKSPACE" -e "ACTIONS_RUNTIME_URL" -e "ACTIONS_RUNTIME_TOKEN" -e "ACTIONS_CACHE_URL" -e "ACTIONS_RESULTS_URL" -e "ACTIONS_CACHE_MODE" -e "ACTIONS_ORCHESTRATION_ID" -e GITHUB_ACTIONS=true -e CI=true --entrypoint "/bin/sh" -v "/var/run/docker.sock":"/var/run/docker.sock" -v "/home/runner/work/_temp":"/github/runner_temp" -v "/home/runner/work/_temp/_github_home":"/github/home" -v "/home/runner/work/_temp/_github_workflow":"/github/workflow" -v "/home/runner/work/_temp/_runner_file_commands":"/github/file_commands" -v "/home/runner/work/EasyCI/EasyCI":"/github/workspace" alpine:3.20 -c "env | grep -v -i -E 'token|secret|password|key' | sort > /github/workspace/.conformance-docker/docker-url.env; pwd > /github/workspace/.conformance-docker/docker-url.pwd"
+##[group]Run node tests/conformance/observe.js docker-after
+[36;1mnode tests/conformance/observe.js docker-after[0m
+[36;1mcp -r .conformance-docker "$RUNNER_TEMP/observations/docker-container" || true[0m
+shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+env:
+  CONF_STEPS: {
+  "ae97b25d297f4c139c7587b79b77a80a": {
+    "outputs": {},
+    "outcome": "success",
+    "conclusion": "success"
+  },
+  "dockerfile": {
+    "outputs": {
+      "docker-out": "from-container"
+    },
+    "outcome": "success",
+    "conclusion": "success"
+  },
+  "image": {
+    "outputs": {},
+    "outcome": "success",
+    "conclusion": "success"
+  }
+}
+##[endgroup]
+EASYCI-CONFORMANCE-OBSERVATION docker-after eyJuYW1lIjoiZG9ja2VyLWFmdGVyIiwicGxhdGZvcm0iOiJsaW51eCIsIm5vZGUiOiJ2MjIuMjMuNSIsImN3ZCI6Ii9ob21lL3J1bm5lci93b3JrL0Vhc3lDSS9FYXN5Q0kiLCJwYXRoIjpbIi9zbmFwL2JpbiIsIi9ob21lL3J1bm5lci8ubG9jYWwvYmluIiwiL29wdC9waXB4X2JpbiIsIi9ob21lL3J1bm5lci8uY2FyZ28vYmluIiwiL2hvbWUvcnVubmVyLy5jb25maWcvY29tcG9zZXIvdmVuZG9yL2JpbiIsIi91c3IvbG9jYWwvLmdoY3VwL2JpbiIsIi9ob21lL3J1bm5lci8uZG90bmV0L3Rvb2xzIiwiL3Vzci9sb2NhbC9zYmluIiwiL3Vzci9sb2NhbC9iaW4iLCIvdXNyL3NiaW4iLCIvdXNyL2JpbiIsIi9zYmluIiwiL2JpbiIsIi91c3IvZ2FtZXMiLCIvdXNyL2xvY2FsL2dhbWVzIiwiL3NuYXAvYmluIl0sImVudiI6eyJDT05GX1NURVBTIjoie1xuICBcImFlOTdiMjVkMjk3ZjRjMTM5Yzc1ODdiNzliNzdhODBhXCI6IHtcbiAgICBcIm91dHB1dHNcIjoge30sXG4gICAgXCJvdXRjb21lXCI6IFwic3VjY2Vzc1wiLFxuICAgIFwiY29uY2x1c2lvblwiOiBcInN1Y2Nlc3NcIlxuICB9LFxuICBcImRvY2tlcmZpbGVcIjoge1xuICAgIFwib3V0cHV0c1wiOiB7XG4gICAgICBcImRvY2tlci1vdXRcIjogXCJmcm9tLWNvbnRhaW5lclwiXG4gICAgfSxcbiAgICBcIm91dGNvbWVcIjogXCJzdWNjZXNzXCIsXG4gICAgXCJjb25jbHVzaW9uXCI6IFwic3VjY2Vzc1wiXG4gIH0sXG4gIFwiaW1hZ2VcIjoge1xuICAgIFwib3V0cHV0c1wiOiB7fSxcbiAgICBcIm91dGNvbWVcIjogXCJzdWNjZXNzXCIsXG4gICAgXCJjb25jbHVzaW9uXCI6IFwic3VjY2Vzc1wiXG4gIH1cbn0iLCJHSVRIVUJfQUNUSU9OIjoiX19ydW4iLCJHSVRIVUJfQUNUSU9OUyI6InRydWUiLCJHSVRIVUJfQUNUSU9OX1JFRiI6IiIsIkdJVEhVQl9BQ1RJT05fUkVQT1NJVE9SWSI6IiIsIkdJVEhVQl9BQ1RPUiI6IkdyYXZlbGF3IiwiR0lUSFVCX0FDVE9SX0lEIjoiNjM0NDA5MzIiLCJHSVRIVUJfQVBJX1VSTCI6Imh0dHBzOi8vYXBpLmdpdGh1Yi5jb20iLCJHSVRIVUJfQVJUSUZBQ1RTIjoiL2hvbWUvcnVubmVyL3dvcmsvX3RlbXAvX3J1bm5lcl9maWxlX2NvbW1hbmRzL2FydGlmYWN0c19mOWM1NzNkMy0zOTlhLTQyNDgtOTBiNi00ZGQxMWRlMzdlN2UiLCJHSVRIVUJfQVJUSUZBQ1RTX0xJU1QiOiIvaG9tZS9ydW5uZXIvd29yay9fdGVtcC9fcnVubmVyX2ZpbGVfY29tbWFuZHMvYXJ0aWZhY3RzX2xpc3RfZjljNTczZDMtMzk5YS00MjQ4LTkwYjYtNGRkMTFkZTM3ZTdlIiwiR0lUSFVCX0JBU0VfUkVGIjoiIiwiR0lUSFVCX0VOViI6Ii9ob21lL3J1bm5lci93b3JrL190ZW1wL19ydW5uZXJfZmlsZV9jb21tYW5kcy9zZXRfZW52X2Y5YzU3M2QzLTM5OWEtNDI0OC05MGI2LTRkZDExZGUzN2U3ZSIsIkdJVEhVQl9FVkVOVF9OQU1FIjoid29ya2Zsb3dfZGlzcGF0Y2giLCJHSVRIVUJfRVZFTlRfUEFUSCI6Ii9ob21lL3J1bm5lci93b3JrL190ZW1wL19naXRodWJfd29ya2Zsb3cvZXZlbnQuanNvbiIsIkdJVEhVQl9HUkFQSFFMX1VSTCI6Imh0dHBzOi8vYXBpLmdpdGh1Yi5jb20vZ3JhcGhxbCIsIkdJVEhVQl9IRUFEX1JFRiI6IiIsIkdJVEhVQl9KT0IiOiJkb2NrZXIiLCJHSVRIVUJfT1VUUFVUIjoiL2hvbWUvcnVubmVyL3dvcmsvX3RlbXAvX3J1bm5lcl9maWxlX2NvbW1hbmRzL3NldF9vdXRwdXRfZjljNTczZDMtMzk5YS00MjQ4LTkwYjYtNGRkMTFkZTM3ZTdlIiwiR0lUSFVCX1BBVEgiOiIvaG9tZS9ydW5uZXIvd29yay9fdGVtcC9fcnVubmVyX2ZpbGVfY29tbWFuZHMvYWRkX3BhdGhfZjljNTczZDMtMzk5YS00MjQ4LTkwYjYtNGRkMTFkZTM3ZTdlIiwiR0lUSFVCX1JFRiI6InJlZnMvaGVhZHMvbWFpbiIsIkdJVEhVQl9SRUZfTkFNRSI6Im1haW4iLCJHSVRIVUJfUkVGX1BST1RFQ1RFRCI6ImZhbHNlIiwiR0lUSFVCX1JFRl9UWVBFIjoiYnJhbmNoIiwiR0lUSFVCX1JFUE9TSVRPUlkiOiJHcmF2ZWxhdy9FYXN5Q0kiLCJHSVRIVUJfUkVQT1NJVE9SWV9JRCI6IjE0MDExNjk3OTQiLCJHSVRIVUJfUkVQT1NJVE9SWV9PV05FUiI6IkdyYXZlbGF3IiwiR0lUSFVCX1JFUE9TSVRPUllfT1dORVJfSUQiOiI2MzQ0MDkzMiIsIkdJVEhVQl9SRVRFTlRJT05fREFZUyI6IjkwIiwiR0lUSFVCX1JVTl9BVFRFTVBUIjoiMSIsIkdJVEhVQl9SVU5fSUQiOiI0NzU0ODc1MzA5MSIsIkdJVEhVQl9SVU5fTlVNQkVSIjoiMSIsIkdJVEhVQl9TRVJWRVJfVVJMIjoiaHR0cHM6Ly9naXRodWIuY29tIiwiR0lUSFVCX1NIQSI6Ijg3MTNhNWNiOGFmNDI4YjZlMzBhNmRjMjQ5Yzc1MTkxY2MzZThiNzciLCJHSVRIVUJfU1RBVEUiOiIvaG9tZS9ydW5uZXIvd29yay9fdGVtcC9fcnVubmVyX2ZpbGVfY29tbWFuZHMvc2F2ZV9zdGF0ZV9mOWM1NzNkMy0zOTlhLTQyNDgtOTBiNi00ZGQxMWRlMzdlN2UiLCJHSVRIVUJfU1RFUF9TVU1NQVJZIjoiL2hvbWUvcnVubmVyL3dvcmsvX3RlbXAvX3J1bm5lcl9maWxlX2NvbW1hbmRzL3N0ZXBfc3VtbWFyeV9mOWM1NzNkMy0zOTlhLTQyNDgtOTBiNi00ZGQxMWRlMzdlN2UiLCJHSVRIVUJfVFJJR0dFUklOR19BQ1RPUiI6IkdyYXZlbGF3IiwiR0lUSFVCX1dPUktGTE9XIjoiY29uZm9ybWFuY2UtZG9ja2VyIiwiR0lUSFVCX1dPUktGTE9XX1JFRiI6IkdyYXZlbGF3L0Vhc3lDSS8uZ2l0aHViL3dvcmtmbG93cy9jb25mb3JtYW5jZS1kb2NrZXIueW1sQHJlZnMvaGVhZHMvbWFpbiIsIkdJVEhVQl9XT1JLRkxPV19TSEEiOiI4NzEzYTVjYjhhZjQyOGI2ZTMwYTZkYzI0OWM3NTE5MWNjM2U4Yjc3IiwiR0lUSFVCX1dPUktTUEFDRSI6Ii9ob21lL3J1bm5lci93b3JrL0Vhc3lDSS9FYXN5Q0kiLCJSVU5ORVJfQVJDSCI6Ilg2NCIsIlJVTk5FUl9FTlZJUk9OTUVOVCI6ImdpdGh1Yi1ob3N0ZWQiLCJSVU5ORVJfTkFNRSI6IkdpdEh1YiBBY3Rpb25zIDEwMDAwMDg2NzEiLCJSVU5ORVJfT1MiOiJMaW51eCIsIlJVTk5FUl9URU1QIjoiL2hvbWUvcnVubmVyL3dvcmsvX3RlbXAiLCJSVU5ORVJfVE9PTF9DQUNIRSI6Ii9vcHQvaG9zdGVkdG9vbGNhY2hlIiwiUlVOTkVSX1RSQUNLSU5HX0lEIjoiZ2l0aHViXzM5OTJkZDZkLTRlNDYtNGYyMy05MjVmLTEwNmMzMWNlYjJhNiIsIlJVTk5FUl9XT1JLU1BBQ0UiOiIvaG9tZS9ydW5uZXIvd29yay9FYXN5Q0kiLCJDSSI6InRydWUifSwibmFtZXNfb25seSI6WyJBQ1RJT05TX09SQ0hFU1RSQVRJT05fSUQiLCJBQ1RJT05TX1JVTk5FUl9BQ1RJT05fQVJDSElWRV9DQUNIRSIsIkFDVElPTlNfUlVOTkVSX1JFVFVSTl9KT0JfUkVTVUxUX0ZPUl9IT1NURUQiXX0=
+##[group]Run actions/upload-artifact@v7
+with:
+  name: observations-docker
+  path: /home/runner/work/_temp/observations
+  if-no-files-found: warn
+  compression-level: 6
+  overwrite: false
+  include-hidden-files: false
+  archive: true
+##[endgroup]
+With the provided path, there will be 6 files uploaded
+Artifact name is valid!
+Root directory input is valid!
+Uploading artifact: observations-docker.zip
+Beginning upload of artifact content to blob storage
+Uploaded bytes 4232
+Finished uploading artifact content to blob storage!
+SHA256 digest of uploaded artifact is 6c09421af291b92969d28bc498674a604db4259da18a8addda561e7de827ad54
+Finalizing artifact upload
+Artifact observations-docker successfully finalized. Artifact ID 15944990413
+Artifact observations-docker has been successfully uploaded! Final size is 4232 bytes. Artifact ID is 15944990413
+Artifact download URL: https://github.com/Gravelaw/EasyCI/actions/runs/47548753091/artifacts/15944990413
+Post job cleanup.
+[command]/usr/bin/git version
+git version 2.56.1
+Temporarily overriding HOME='/home/runner/work/_temp/11187578-7954-489f-8fa2-a22fa360030f' before making global git config changes
+Adding repository directory to the temporary git global config as a safe directory
+[command]/usr/bin/git config --global --add safe.directory /home/runner/work/EasyCI/EasyCI
+Removing SSH command configuration
+[command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+[command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+Removing HTTP extra header
+[command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+[command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+Removing includeIf entries pointing to credentials config files
+[command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+includeif.gitdir:/home/runner/work/EasyCI/EasyCI/.git.path
+includeif.gitdir:/home/runner/work/EasyCI/EasyCI/.git/worktrees/*.path
+includeif.gitdir:/github/workspace/.git.path
+includeif.gitdir:/github/workspace/.git/worktrees/*.path
+[command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/EasyCI/EasyCI/.git.path
+/home/runner/work/_temp/git-credentials-e92fc938-4da2-44e5-987b-41810c179ded.config
+[command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/EasyCI/EasyCI/.git.path \/home\/runner\/work\/_temp\/git\-credentials\-e92fc938\-4da2\-44e5\-987b\-41810c179ded\.config
+[command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/EasyCI/EasyCI/.git/worktrees/*.path
+/home/runner/work/_temp/git-credentials-e92fc938-4da2-44e5-987b-41810c179ded.config
+[command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/EasyCI/EasyCI/.git/worktrees/*.path \/home\/runner\/work\/_temp\/git\-credentials\-e92fc938\-4da2\-44e5\-987b\-41810c179ded\.config
+[command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git.path
+/github/runner_temp/git-credentials-e92fc938-4da2-44e5-987b-41810c179ded.config
+[command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git.path \/github\/runner_temp\/git\-credentials\-e92fc938\-4da2\-44e5\-987b\-41810c179ded\.config
+[command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git/worktrees/*.path
+/github/runner_temp/git-credentials-e92fc938-4da2-44e5-987b-41810c179ded.config
+[command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git/worktrees/*.path \/github\/runner_temp\/git\-credentials\-e92fc938\-4da2\-44e5\-987b\-41810c179ded\.config
+[command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+Removing credentials config '/home/runner/work/_temp/git-credentials-e92fc938-4da2-44e5-987b-41810c179ded.config'
+Cleaning up orphan processes

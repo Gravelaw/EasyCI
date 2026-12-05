@@ -1,0 +1,35 @@
+[
+ {
+  "path": ".github",
+  "start_line": 6,
+  "start_column": null,
+  "end_line": 6,
+  "end_column": null,
+  "annotation_level": "failure",
+  "title": "",
+  "message": "Failed to load D:\\a\\EasyCI\\EasyCI\\./tests/conformance/actions/composite-noshell\\action.yml",
+  "raw_details": ""
+ },
+ {
+  "path": ".github",
+  "start_line": 2,
+  "start_column": null,
+  "end_line": 2,
+  "end_column": null,
+  "annotation_level": "failure",
+  "title": "",
+  "message": "GitHub.DistributedTask.ObjectTemplating.TemplateValidationException: The template is not valid. D:\\a\\EasyCI\\EasyCI\\./tests/conformance/actions/composite-noshell\\action.yml (Line: 6, Col: 7): Required property is missing: shell\r\n   at GitHub.DistributedTask.ObjectTemplating.TemplateValidationErrors.Check()\r\n   at GitHub.Runner.Worker.ActionManifestManagerLegacy.ConvertRuns(IExecutionContext executionContext, TemplateContext templateContext, TemplateToken inputsToken, String fileRelativePath, MappingToken outputs)\r\n   at GitHub.Runner.Worker.ActionManifestManagerLegacy.Load(IExecutionContext executionContext, String manifestFile)",
+  "raw_details": ""
+ },
+ {
+  "path": ".github",
+  "start_line": 1,
+  "start_column": null,
+  "end_line": 1,
+  "end_column": null,
+  "annotation_level": "failure",
+  "title": "",
+  "message": "D:\\a\\EasyCI\\EasyCI\\./tests/conformance/actions/composite-noshell\\action.yml (Line: 6, Col: 7): Required property is missing: shell",
+  "raw_details": ""
+ }
+]

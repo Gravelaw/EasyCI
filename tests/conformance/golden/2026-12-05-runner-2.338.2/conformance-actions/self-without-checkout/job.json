@@ -1,0 +1,26 @@
+{
+ "name": "self-without-checkout",
+ "conclusion": "success",
+ "steps": [
+  {
+   "name": "Set up job",
+   "conclusion": "success"
+  },
+  {
+   "name": "Same-repository composite action with no checkout",
+   "conclusion": "success"
+  },
+  {
+   "name": "Outcome",
+   "conclusion": "success"
+  },
+  {
+   "name": "Run actions/upload-artifact@v7",
+   "conclusion": "success"
+  },
+  {
+   "name": "Complete job",
+   "conclusion": "success"
+  }
+ ]
+}

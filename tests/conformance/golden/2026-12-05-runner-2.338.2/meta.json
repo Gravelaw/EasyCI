@@ -1,0 +1,92 @@
+{
+ "repository": "Gravelaw/EasyCI",
+ "ref": "main",
+ "recorded": "2026-12-05T17:36:07Z",
+ "workflows": {
+  "conformance-protocol.yml": {
+   "run_id": 47548727470,
+   "commit": "8713a5cb8af428b6e30a6dc249c75191cc3e8b77",
+   "conclusion": "success",
+   "jobs": {
+    "protocol (ubuntu-24.04)": {
+     "runner": "2.338.2",
+     "image": "20261111.635",
+     "labels": [
+      "ubuntu-24.04"
+     ],
+     "artifact": "observations-protocol-ubuntu-24.04"
+    },
+    "protocol (windows-2025)": {
+     "runner": "2.338.2",
+     "image": "20261111.635",
+     "labels": [
+      "windows-2025"
+     ],
+     "artifact": "observations-protocol-windows-2025"
+    }
+   }
+  },
+  "conformance-actions.yml": {
+   "run_id": 47548741197,
+   "commit": "8713a5cb8af428b6e30a6dc249c75191cc3e8b77",
+   "conclusion": "success",
+   "jobs": {
+    "composite (ubuntu-24.04)": {
+     "runner": "2.338.2",
+     "image": "20261111.635",
+     "labels": [
+      "ubuntu-24.04"
+     ],
+     "artifact": "observations-composite-ubuntu-24.04"
+    },
+    "javascript (ubuntu-24.04)": {
+     "runner": "2.338.2",
+     "image": "20261111.635",
+     "labels": [
+      "ubuntu-24.04"
+     ],
+     "artifact": "observations-javascript-ubuntu-24.04"
+    },
+    "composite (windows-2025)": {
+     "runner": "2.338.2",
+     "image": "20261111.635",
+     "labels": [
+      "windows-2025"
+     ],
+     "artifact": "observations-composite-windows-2025"
+    },
+    "javascript (windows-2025)": {
+     "runner": "2.338.2",
+     "image": "20261111.635",
+     "labels": [
+      "windows-2025"
+     ],
+     "artifact": "observations-javascript-windows-2025"
+    },
+    "self-without-checkout": {
+     "runner": "2.338.2",
+     "image": "20261111.635",
+     "labels": [
+      "ubuntu-24.04"
+     ],
+     "artifact": "observations-self-without-checkout"
+    }
+   }
+  },
+  "conformance-docker.yml": {
+   "run_id": 47548753091,
+   "commit": "8713a5cb8af428b6e30a6dc249c75191cc3e8b77",
+   "conclusion": "success",
+   "jobs": {
+    "docker": {
+     "runner": "2.338.2",
+     "image": "20261111.635",
+     "labels": [
+      "ubuntu-24.04"
+     ],
+     "artifact": "observations-docker"
+    }
+   }
+  }
+ }
+}
