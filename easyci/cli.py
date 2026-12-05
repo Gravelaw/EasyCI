@@ -626,8 +626,63 @@ def cmd_verify(args):
     return data
 
 
+def node_backends(args):
+    """The backends `setup --node` prepares: --backend, else those the project's jobs use."""
+    if args.backend:
+        return [args.backend]
+    ns = argparse.Namespace(repo=str(find_repo(args.repo)), commit=None, ref=None, base=None, event=None, profile=None,
+                            job=None, workflow=None, backend=None, config=None, no_report=False)
+    plan = plan_inputs(ns)['plan']
+    return sorted({j['backend'] for j in plan['jobs'] if not j['skip']})
+
+
+def cmd_setup_node(args):
+    """Install the Node 24 that JavaScript actions run on, in each backend (docs/spec/RUNTIME.md, R0)."""
+    from easyci.actions import node
+    wanted = node_backends(args)
+    ready, todo, results = [], [], []
+    for backend in wanted:
+        if not node.supported(backend):
+            results.append({'backend': backend, 'skipped': 'JavaScript actions are not provided for this backend yet'})
+            say(args, f'{backend}: skipped (Node for JavaScript actions is provided for wsl and native backends only).')
+            continue
+        version = node.probe(backend)
+        if version and version.startswith(f'v{node.MAJOR}.'):
+            ready.append(backend)
+            results.append({'backend': backend, 'version': version, 'installed': False})
+            say(args, f'{backend}: Node {version} is already there.')
+        else:
+            todo.append(backend)
+    if todo:
+        question = (f'Download Node.js {node.MAJOR} (about 30 MB) from nodejs.org into {", ".join(todo)}? '
+                    'EasyCI checks it against the checksum nodejs.org publishes. [y/N] ')
+        agreed = args.yes
+        if not agreed and not args.json and sys.stdin.isatty():
+            try:
+                agreed = input(question).strip().lower() in ('y', 'yes')
+            except EOFError:
+                agreed = False
+        if not agreed:
+            raise Fail(2, 'CONSENT_NEEDED', f'Node.js {node.MAJOR} would be downloaded from nodejs.org into '
+                       f'{", ".join(todo)}, and that needs your OK.',
+                       'Run again and answer y, or add --yes to agree to the download.',
+                       {'backends': results, 'needs_install': todo})
+        for backend in todo:
+            say(args, f'{backend}: downloading Node.js {node.MAJOR} from nodejs.org...')
+            try:
+                done = node.install(backend)
+            except node.NodeError as error:
+                raise Fail(3, 'NODE_INSTALL_FAILED', f'{backend}: {error}', error.fix,
+                           {'backends': results}) from None
+            results.append({**done, 'installed': True})
+            say(args, f'{backend}: installed Node {done["version"]} at {done["path"]} (checksum verified).')
+    return {'node': results}
+
+
 def cmd_setup(args):
     """Get a repository ready: detect stacks, pick a backend, write a starter workflow and easyci.yml."""
+    if args.node:
+        return cmd_setup_node(args)
     from easyci import onboard
     repo = find_repo(args.repo)
     result = onboard.plan(repo)
@@ -883,6 +938,10 @@ def build_parser():
     p.add_argument('--commit', action='store_true', help='write and commit only those files')
     p.add_argument('--desktop', action='store_true', help='put a "Run checks" launcher on the Desktop')
     p.add_argument('--run', action='store_true', help='start a run afterwards')
+    p.add_argument('--node', action='store_true',
+                   help='install the Node.js 24 that JavaScript actions run on (downloads from nodejs.org, asks first)')
+    p.add_argument('--backend', help='with --node: the backend to prepare (default: those the project uses)')
+    p.add_argument('--yes', action='store_true', help='with --node: agree to the download without asking')
     p = add('register', cmd_register, 'Remember a project and, optionally, the easyci.yml and profile its runs use.')
     p.add_argument('--repo')
     p.add_argument('--config', help='easyci.yml kept outside the repository, used when a run gives no --config')
@@ -918,6 +977,8 @@ def emit(args_json, ok, data=None, error=None):
 
 
 def human(data):
+    if isinstance(data, dict) and set(data) == {'node'}:  # setup --node already spoke line by line
+        return 'Node for JavaScript actions: ' + ('ready.' if data['node'] else 'nothing to prepare.')
     if isinstance(data, dict) and 'stacks' in data and 'files' in data:  # setup already spoke line by line
         run = data.get('run') or {}
         return f'{run["plain"]} (run {run["run_id"]})' if run.get('run_id') else 'Setup check done.'

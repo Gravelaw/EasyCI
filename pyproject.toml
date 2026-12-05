@@ -13,4 +13,4 @@ dependencies = ["PyYAML>=6"]
 easyci = "easyci.cli:main"
 
 [tool.setuptools]
-packages = ["easyci", "easyci.backends"]
+packages = ["easyci", "easyci.actions", "easyci.backends"]

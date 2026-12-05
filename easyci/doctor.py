@@ -60,6 +60,8 @@ def run_checks(repo_info=None):
             code, user = run_quiet([wsl.wsl_exe(), '-d', distro, '--exec', 'whoami'], timeout=60)
             note = '; default user is root' if user == 'root' else ''
             checks.append(check(f'wsl:{distro}', True, f'WSL distro {distro}: found, {", ".join(versions)}{note}'))
+    checks.extend(node_checks(sorted({b for b in (repo_info or {}).get('backends', [])
+                                      if b.startswith(('wsl', 'native'))}), found))
     docker = shutil.which('docker')
     checks.append(check('docker', True, 'docker: found (not needed)' if docker else 'docker: absent (optional)',
                         required=False))
@@ -77,6 +79,27 @@ def run_checks(repo_info=None):
     busy = store.busy()
     checks.append(check('queue', True, f'machine busy with run {busy}' if busy else 'machine free', required=False))
     return checks
+
+
+def node_checks(backends, distros_found):
+    """Is the Node 24 that JavaScript actions run on there? Not required until the action
+    runtime runs actions (docs/spec/RUNTIME.md, slice R0)."""
+    from easyci.actions import node
+    names = {d['name'] for d in distros_found or []}
+    default = next((d['name'] for d in distros_found or [] if d['default']), None)
+    out = []
+    for backend in backends:
+        distro = backend.partition(':')[2] or default
+        if backend.startswith('wsl') and distro not in names:
+            continue  # the distro check above already says it is missing
+        version = node.probe(backend)
+        ok = bool(version and version.startswith(f'v{node.MAJOR}.'))
+        out.append(check(f'node-runtime:{backend}', ok,
+                         f'Node for JavaScript actions in {backend}: {version}' if ok else
+                         f'Node {node.MAJOR} for JavaScript actions is not installed in {backend}',
+                         f'Run: easyci setup --node --backend {backend}   (downloads Node.js {node.MAJOR} from nodejs.org)',
+                         required=False))
+    return out
 
 
 def sentence(item):
