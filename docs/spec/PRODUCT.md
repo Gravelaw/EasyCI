@@ -101,7 +101,7 @@ actions were accepted, 63 (11%) would. The blockers are listed in section 14.4.
 Not every job is a candidate. Classified by purpose (by keyword, so approximate), about 60% of the
 438 job definitions are "core CI": tests, builds, linting, docs and benchmarks. About 37% are
 release and publishing, security scans, repository automation and coverage uploads, which need
-secrets, GitHub services or GitHub-only events and belong on GitHub (section 14.6). Of the 240 core
+secrets, GitHub services or GitHub-only events and belong on GitHub (section 14.6). Of the 264 core
 job definitions, 18 (about 7%) plan as runnable even with the action version fix of PR #17.
 
 The product is sound for repositories shaped like JuliaFlow and Ithax; it is not yet a general
@@ -158,7 +158,7 @@ costs are:
 - Jobs start only from GitHub events, that is after a push. There is no "check this local commit
   before I push" and no run an agent can start on an arbitrary commit.
 - GitHub remains the control plane, so a future pricing change for self-hosted minutes (one was
-  proposed in 2025 and postponed) or an outage affects it.
+  proposed and then postponed) or an outage affects it.
 - On a public repository, pull requests from forks can run code on the PC unless the repository is
   configured carefully.
 - It provides no sealed evidence, no promotion, no JSON contract for agents, no failure explanation
@@ -752,8 +752,8 @@ triggers. The counts are approximate.
 | **GitHub-hosted by nature** | **about 168 (about 37%)** | |
 
 The remaining few percent did not fit a category. Because the classification is by keyword, the
-category counts are approximate; the core-CI set the survey uses for the runnable measure has about
-240 job definitions, and that is the figure used in section 19.1.
+category counts are approximate; the core-CI set (the five core rows) has 264 job definitions, and
+that is the figure used in section 19.1.
 
 **Core CI is what EasyCI is for:** the checks a developer wants answered before or right after a
 push, which run the project's own code with its own toolchains. Jobs that are GitHub-hosted by
@@ -761,7 +761,7 @@ nature need secrets, GitHub services or GitHub-only events, and gain nothing fro
 developer's PC. They are out of scope and stay on GitHub, next to EasyCI's statuses, as Ithax's
 `pr-title` job and JuliaFlow's hosted gate already do.
 
-With PR #17's version fix, 18 of the about 240 core job definitions plan as runnable (about 7%).
+With PR #17's version fix, 18 of the 264 core job definitions plan as runnable (about 7%).
 Phase 5 aims at this group.
 
 ## 15. Environment provisioning
@@ -968,7 +968,7 @@ Remaining contents, in the order of jobs unblocked per unit of work:
    minus jobs that read `secrets.*`. Release and publishing, security uploads, repository automation
    and coverage-upload jobs are excluded because they stay on GitHub by design. **Target: at least
    40% of that denominator runnable, and at least 15 of the 20 repositories with at least one
-   runnable test job.** The starting point, with PR #17, is 18 of about 240 core job definitions
+   runnable test job.** The starting point, with PR #17, is 18 of 264 core job definitions
    (about 7%) before macOS and secrets jobs are removed from the denominator.
 2. **A third real project.** A third repository, not JuliaFlow or Ithax and chosen by the owner,
    runs green on EasyCI with reporting on: three consecutive unattended runs whose verdicts match
