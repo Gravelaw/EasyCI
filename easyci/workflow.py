@@ -590,14 +590,16 @@ def plan_job(wf_path, wf, jid, job, jcfg, cfg, inp, gh, matrix=None, strategy=No
     if not isinstance(job, dict):
         raise ConfigError(f'{wf_path}: job {jid} must be a mapping')
     early = []
-    if job.get('uses'):  # jobs.<id>.uses calls a reusable workflow; its jobs are not read yet
+    if job.get('uses') and not jcfg.get('command'):
+        # jobs.<id>.uses calls a reusable workflow, whose jobs EasyCI does not read yet. An easyci.yml
+        # `command` replaces the job's steps, so the workflow is never needed and the override stands.
         early.append(f'unsupported_reusable_workflow:{job["uses"]}')
     for where, value in (('workflow env', wf.get('env')), ('job env', job.get('env'))):
         if value is not None and not isinstance(value, dict):  # e.g. env: ${{ fromJSON(...) }}
             early.append(f'unsupported_expression:{where} as one expression ({str(value)[:60]})')
     reasons.extend(early)
-    if early:
-        job = {k: v for k, v in job.items() if k not in ('env', 'uses')}
+    if early or job.get('uses'):
+        job = {k: v for k, v in job.items() if k not in (('env', 'uses') if early else ('uses', 'with', 'secrets'))}
         if not isinstance(wf.get('env'), (dict, type(None))):
             wf = {**wf, 'env': {}}
     needs = job.get('needs') or []

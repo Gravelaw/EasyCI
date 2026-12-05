@@ -75,6 +75,13 @@ class HonestReasons(unittest.TestCase):
         j = plan(text)['j']
         self.assertEqual((j['predicted'], j['predicted_reason']),
                          ('unsupported', 'unsupported_reusable_workflow:./.github/workflows/build.yml'))
+        # An easyci.yml command replaces the job's steps, so the reusable workflow is never needed
+        # and the override keeps working (review finding).
+        cfg = workflow.load_config('jobs:\n  j:\n    backend: native\n    command: make test\n')
+        j = {x['id']: x for x in workflow.build_plan([('.github/workflows/ci.yml', text.encode())], cfg,
+                                                     dict(INP))['jobs']}['j']
+        self.assertEqual((j['predicted'], j.get('predicted_reason')), ('run', None))
+        self.assertEqual([s['run'] for s in j['steps']], ['make test'])
 
 
 if __name__ == '__main__':
