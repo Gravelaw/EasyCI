@@ -123,10 +123,12 @@ Branch on `data.state` (`queued`, `preparing`, `running`, `passed`, `failed`, `u
   `powershell`, `cmd` on `native`; `env`, `working-directory`, `continue-on-error`,
   `timeout-minutes`, `id` with `$GITHUB_OUTPUT`, `$GITHUB_ENV`, `$GITHUB_STEP_SUMMARY`, job
   `outputs`, `needs`.
-- `actions/checkout@v3..v5` (clean clone of the tested commit), `actions/setup-node`,
+- `actions/checkout` (clean clone of the tested commit), `actions/setup-node`,
   `setup-python`, `setup-julia`, `setup-java`, `setup-go` and `astral-sh/setup-uv` (the installed
   version is **checked**, not installed; a setup step with an `if:` is checked only when it runs),
-  `actions/upload-artifact` and `actions/download-artifact` (v3/v4, between jobs of the same run).
+  `actions/upload-artifact` and `actions/download-artifact` (between jobs of the same run). EasyCI
+  carries out checkout, cache and the artifact actions itself, so any version tag or commit-SHA pin
+  of them is accepted (`@v7`, `@11bd719...`); without a version the step is unsupported.
   For `setup-uv`, `version: latest` accepts any installed uv. Without a `version` input, the pin
   setup-uv itself would use is checked: `required-version` in `uv.toml`, else `[tool.uv]` in
   `pyproject.toml` (in its `working-directory`, at the tested commit); a range there is reported
@@ -135,7 +137,7 @@ Branch on `data.state` (`queued`, `preparing`, `running`, `passed`, `failed`, `u
   `activate-environment`, `tool-dir`, `cache-local-path`, ...) are reported unsupported. Its
   `uv-version` output is the installed version; a job that reads `uv-path` or `uvx-path` is reported
   unsupported.
-- `actions/cache`, `actions/cache/restore`, `actions/cache/save` (v3/v4) with a **local** cache:
+- `actions/cache`, `actions/cache/restore`, `actions/cache/save` (any version) with a **local** cache:
   the exact key first, then the newest entry for each `restore-keys` prefix; `actions/cache` saves
   after the job passes. Outputs `cache-hit`, `cache-primary-key`, `cache-matched-key`. Native jobs
   cache under `%EASYCI_HOME%\cache\<project>`, WSL jobs inside the distro under
@@ -146,6 +148,7 @@ Branch on `data.state` (`queued`, `preparing`, `running`, `passed`, `failed`, `u
   `build-ubuntu-20`, name `build (ubuntu, 20)`, GitHub context `easyci/build-ubuntu-20`);
   `needs: build` waits for all of them. Matrices built from `needs` outputs are unsupported.
 - Expressions: literals, `== != < <= > >= && || !`, parentheses, `a.b`, `a['b']`, `a[0]`;
+  function names in any case, as on GitHub (`toJson` is `toJSON`):
   `always() success() failure() cancelled()`, `contains startsWith endsWith format join toJSON
   fromJSON hashFiles`; contexts `github` (`sha ref ref_name ref_type head_ref base_ref repository
   repository_owner event_name server_url`, the pull-request head and base sha,

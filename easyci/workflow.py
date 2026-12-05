@@ -41,6 +41,9 @@ UV_IGNORED = {'version', 'enable-cache', 'cache-dependency-glob', 'cache-suffix'
               'ignore-nothing-to-cache', 'ignore-empty-workdir', 'github-token', 'working-directory', 'checksum',
               'save-cache', 'restore-cache', 'cache-python', 'manifest-file', 'server-url'}
 CACHE = ('actions/cache', 'actions/cache/restore', 'actions/cache/save')  # local caches since Phase 1
+# Actions EasyCI carries out itself, so any version tag or commit-SHA pin behaves the same here:
+# repositories move to new majors (checkout v6/v7) or pin by SHA for supply-chain safety.
+VERSIONED = {'actions/checkout', 'actions/upload-artifact', 'actions/download-artifact', *CACHE}
 SHELLS = {'bash', 'sh', 'pwsh', 'powershell', 'cmd'}
 BACKEND = re.compile(r'(native|fake|wsl(:[A-Za-z0-9._-]+)?|podman:[A-Za-z0-9._-]+)\Z')
 LOCKFILES = ('package-lock.json', 'Project.toml', 'Manifest.toml', 'uv.lock', 'poetry.lock')
@@ -367,6 +370,8 @@ def plan_step(index, step, ctx):
     unknown = set(step) - STEP_KEYS
     if unknown:
         raise Unsupported(f'unsupported_step_key:{sorted(unknown)[0]}')
+    if step.get('env') is not None and not isinstance(step['env'], dict):
+        raise Unsupported(f'unsupported_expression:step env as one expression ({str(step["env"])[:60]})')
     for key in ('name', 'run', 'env', 'with', 'working-directory'):
         expr.check_template(step.get(key))
     if 'if' in step:
@@ -386,10 +391,9 @@ def plan_step(index, step, ctx):
     uses, with_ = str(step.get('uses', '')), step.get('with') or {}
     name, _, ver = uses.partition('@')
     out.update(uses=uses, **{'with': {k: expr.to_str(v) if not isinstance(v, str) else v for k, v in with_.items()}})
+    if name in VERSIONED and not ver.strip():
+        raise Unsupported(f'unsupported_uses:{uses} (no version)')
     if name == 'actions/checkout':
-        major = re.fullmatch(r'v(\d+)(\.\d+)*', ver)
-        if not major or not 3 <= int(major.group(1)) <= 5:
-            raise Unsupported(f'unsupported_uses:{uses}')
         if str(with_.get('submodules', 'false')).lower() not in ('false', ''):
             raise Unsupported('unsupported_checkout:submodules')
         if with_.get('repository') not in (None, '', ctx['github']['repository'], '${{ github.repository }}'):
@@ -418,11 +422,11 @@ def plan_step(index, step, ctx):
             version_spec(requested, tool)
         out.update(kind='toolchain', tool=tool, requested=None if requested is None else str(requested),
                    decision=f'verify {tool} {requested or "(any)"} on the backend; nothing is installed')
-    elif name == 'actions/upload-artifact' and ver[:2] in ('v3', 'v4'):
+    elif name == 'actions/upload-artifact':
         if not with_.get('path'):
             raise Unsupported('unsupported_upload_artifact:path missing')
         out.update(kind='upload-artifact', decision='copy files into the run evidence')
-    elif name in CACHE and ver[:2] in ('v3', 'v4'):
+    elif name in CACHE:
         variant = {'actions/cache': 'cache', 'actions/cache/restore': 'restore', 'actions/cache/save': 'save'}[name]
         paths = [p.strip() for p in str(with_.get('path', '')).splitlines() if p.strip()]
         if not paths or not with_.get('key'):
@@ -435,7 +439,7 @@ def plan_step(index, step, ctx):
         out.update(kind='cache', variant=variant,
                    decision={'cache': 'restore from the local cache; save after the job passes',
                              'restore': 'restore from the local cache', 'save': 'save into the local cache'}[variant])
-    elif name == 'actions/download-artifact' and ver[:2] in ('v3', 'v4'):
+    elif name == 'actions/download-artifact':
         if with_.get('pattern') or with_.get('artifact-ids') or with_.get('run-id') or with_.get('github-token'):
             raise Unsupported('unsupported_download_artifact:only name and path are supported')
         out.update(kind='download-artifact', decision='copy an artifact uploaded earlier in this run')
@@ -585,6 +589,19 @@ def plan_job(wf_path, wf, jid, job, jcfg, cfg, inp, gh, matrix=None, strategy=No
     reasons, notes = [], []
     if not isinstance(job, dict):
         raise ConfigError(f'{wf_path}: job {jid} must be a mapping')
+    early = []
+    if job.get('uses') and not jcfg.get('command'):
+        # jobs.<id>.uses calls a reusable workflow, whose jobs EasyCI does not read yet. An easyci.yml
+        # `command` replaces the job's steps, so the workflow is never needed and the override stands.
+        early.append(f'unsupported_reusable_workflow:{job["uses"]}')
+    for where, value in (('workflow env', wf.get('env')), ('job env', job.get('env'))):
+        if value is not None and not isinstance(value, dict):  # e.g. env: ${{ fromJSON(...) }}
+            early.append(f'unsupported_expression:{where} as one expression ({str(value)[:60]})')
+    reasons.extend(early)
+    if early or job.get('uses'):
+        job = {k: v for k, v in job.items() if k not in (('env', 'uses') if early else ('uses', 'with', 'secrets'))}
+        if not isinstance(wf.get('env'), (dict, type(None))):
+            wf = {**wf, 'env': {}}
     needs = job.get('needs') or []
     needs = [needs] if isinstance(needs, str) else [str(n) for n in needs]
     out = {'id': jid, 'workflow': wf_path, 'name': str(job.get('name') or jid), 'needs': needs,
