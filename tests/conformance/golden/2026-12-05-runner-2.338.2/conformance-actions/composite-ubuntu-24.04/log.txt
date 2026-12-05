@@ -1,0 +1,308 @@
+Current runner version: '2.338.2'
+##[group]Runner Image Provisioner
+Hosted Compute Agent
+Version: 20261111.635
+Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+Build Date: 2026-11-11T01:49:01Z
+Worker ID: {45c86e92-916d-4ea0-a586-1287937d1616}
+Region: centralus
+Cloud: Azure
+##[endgroup]
+##[group]Operating System
+Ubuntu
+24.04.5
+LTS
+##[endgroup]
+##[group]Runner Image
+Image: ubuntu-24.04
+Version: 20261129.29.1
+Included Software: https://github.com/actions/runner-images/blob/ubuntu24/20261129.29/images/ubuntu/Ubuntu2404-Readme.md
+Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu24%2F20261129.29
+##[endgroup]
+##[group]GITHUB_TOKEN Permissions
+Contents: read
+Metadata: read
+##[endgroup]
+Secret source: Actions
+Cache mode: write
+Prepare workflow directory
+Prepare all required actions
+Getting action download info
+Download action repository 'actions/checkout@v7' (SHA:3d3c42e5aac5ba805825da76410c181273ba90b1)
+Download action repository 'Gravelaw/EasyCI@8713a5cb8af428b6e30a6dc249c75191cc3e8b77' (SHA:8713a5cb8af428b6e30a6dc249c75191cc3e8b77)
+Download action repository 'Gravelaw/EasyCI@main' (SHA:8713a5cb8af428b6e30a6dc249c75191cc3e8b77)
+Download action repository 'actions/upload-artifact@v7' (SHA:cf430e030ddbb5b0abf93d22962f4752f3646cd9)
+Complete job name: composite (ubuntu-24.04)
+##[group]Run actions/checkout@v7
+with:
+  repository: Gravelaw/EasyCI
+  token: ***
+  ssh-strict: true
+  ssh-user: git
+  persist-credentials: true
+  clean: true
+  sparse-checkout-cone-mode: true
+  fetch-depth: 1
+  fetch-tags: false
+  show-progress: true
+  lfs: false
+  submodules: false
+  set-safe-directory: true
+  allow-unsafe-pr-checkout: false
+##[endgroup]
+Syncing repository: Gravelaw/EasyCI
+##[group]Getting Git version info
+Working directory is '/home/runner/work/EasyCI/EasyCI'
+[command]/usr/bin/git version
+git version 2.56.1
+##[endgroup]
+Temporarily overriding HOME='/home/runner/work/_temp/aadcf046-00ca-4fac-82e8-1542665889b2' before making global git config changes
+Adding repository directory to the temporary git global config as a safe directory
+[command]/usr/bin/git config --global --add safe.directory /home/runner/work/EasyCI/EasyCI
+Deleting the contents of '/home/runner/work/EasyCI/EasyCI'
+##[group]Determining repository object format
+##[endgroup]
+##[group]Initializing the repository
+[command]/usr/bin/git init /home/runner/work/EasyCI/EasyCI
+hint: Using 'master' as the name for the initial branch. This default branch name
+hint: will change to "main" in Git 3.0. To configure the initial branch name
+hint: to use in all of your new repositories, which will suppress this warning,
+hint: call:
+hint:
+hint: 	git config --global init.defaultBranch <name>
+hint:
+hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+hint: 'development'. The just-created branch can be renamed via this command:
+hint:
+hint: 	git branch -m <name>
+hint:
+hint: Disable this message with "git config set advice.defaultBranchName false"
+Initialized empty Git repository in /home/runner/work/EasyCI/EasyCI/.git/
+[command]/usr/bin/git remote add origin https://github.com/Gravelaw/EasyCI
+##[endgroup]
+##[group]Disabling automatic garbage collection
+[command]/usr/bin/git config --local gc.auto 0
+##[endgroup]
+##[group]Setting up auth
+Removing SSH command configuration
+[command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+[command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+Removing HTTP extra header
+[command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+[command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+Removing includeIf entries pointing to credentials config files
+[command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+[command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+[command]/usr/bin/git config --file /home/runner/work/_temp/git-credentials-3583392e-92b2-4fd4-86a5-80e8fcd83f35.config http.https://github.com/.extraheader AUTHORIZATION: basic ***
+[command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/EasyCI/EasyCI/.git.path /home/runner/work/_temp/git-credentials-3583392e-92b2-4fd4-86a5-80e8fcd83f35.config
+[command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/EasyCI/EasyCI/.git/worktrees/*.path /home/runner/work/_temp/git-credentials-3583392e-92b2-4fd4-86a5-80e8fcd83f35.config
+[command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git.path /github/runner_temp/git-credentials-3583392e-92b2-4fd4-86a5-80e8fcd83f35.config
+[command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git/worktrees/*.path /github/runner_temp/git-credentials-3583392e-92b2-4fd4-86a5-80e8fcd83f35.config
+##[endgroup]
+##[group]Fetching the repository
+[command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +8713a5cb8af428b6e30a6dc249c75191cc3e8b77:refs/remotes/origin/main
+From https://github.com/Gravelaw/EasyCI
+ * [new ref]         8713a5cb8af428b6e30a6dc249c75191cc3e8b77 -> origin/main
+[command]/usr/bin/git branch --list --remote origin/main
+  origin/main
+[command]/usr/bin/git rev-parse refs/remotes/origin/main
+8713a5cb8af428b6e30a6dc249c75191cc3e8b77
+##[endgroup]
+##[group]Determining the checkout info
+##[endgroup]
+[command]/usr/bin/git sparse-checkout disable
+[command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+##[group]Checking out the ref
+[command]/usr/bin/git checkout --progress --force -B main refs/remotes/origin/main
+Switched to a new branch 'main'
+branch 'main' set up to track 'origin/main'.
+##[endgroup]
+[command]/usr/bin/git log -1 --format=%H
+8713a5cb8af428b6e30a6dc249c75191cc3e8b77
+##[group]Run echo modified-in-workspace > tests/conformance/actions/composite-probe/marker.txt
+[36;1mecho modified-in-workspace > tests/conformance/actions/composite-probe/marker.txt[0m
+shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+##[endgroup]
+Prepare all required actions
+##[group]Run ./tests/conformance/actions/composite-probe
+with:
+  label: local
+  greeting: hello
+##[endgroup]
+##[start-action display=Run export CONF_MARKER="$(cat "$GITHUB_ACTION_PATH/marker.txt" 2>&1)";id=local.first]
+##[group]Run export CONF_MARKER="$(cat "$GITHUB_ACTION_PATH/marker.txt" 2>&1)"
+[36;1mexport CONF_MARKER="$(cat "$GITHUB_ACTION_PATH/marker.txt" 2>&1)"[0m
+[36;1mnode "$GITHUB_ACTION_PATH/observe.js" "comp-local"[0m
+[36;1mecho "comp-out=hello-done" >> "$GITHUB_OUTPUT"[0m
+shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+env:
+  CONF_GREETING: hello
+  CONF_LABEL: local
+  CONF_ACTION_PATH: /home/runner/work/EasyCI/EasyCI/./tests/conformance/actions/composite-probe
+##[endgroup]
+EASYCI-CONFORMANCE-OBSERVATION comp-local eyJuYW1lIjoiY29tcC1sb2NhbCIsInBsYXRmb3JtIjoibGludXgiLCJub2RlIjoidjIyLjIzLjUiLCJjd2QiOiIvaG9tZS9ydW5uZXIvd29yay9FYXN5Q0kvRWFzeUNJIiwicGF0aCI6WyIvc25hcC9iaW4iLCIvaG9tZS9ydW5uZXIvLmxvY2FsL2JpbiIsIi9vcHQvcGlweF9iaW4iLCIvaG9tZS9ydW5uZXIvLmNhcmdvL2JpbiIsIi9ob21lL3J1bm5lci8uY29uZmlnL2NvbXBvc2VyL3ZlbmRvci9iaW4iLCIvdXNyL2xvY2FsLy5naGN1cC9iaW4iLCIvaG9tZS9ydW5uZXIvLmRvdG5ldC90b29scyIsIi91c3IvbG9jYWwvc2JpbiIsIi91c3IvbG9jYWwvYmluIiwiL3Vzci9zYmluIiwiL3Vzci9iaW4iLCIvc2JpbiIsIi9iaW4iLCIvdXNyL2dhbWVzIiwiL3Vzci9sb2NhbC9nYW1lcyIsIi9zbmFwL2JpbiJdLCJlbnYiOnsiQ09ORl9BQ1RJT05fUEFUSCI6Ii9ob21lL3J1bm5lci93b3JrL0Vhc3lDSS9FYXN5Q0kvLi90ZXN0cy9jb25mb3JtYW5jZS9hY3Rpb25zL2NvbXBvc2l0ZS1wcm9iZSIsIkNPTkZfR1JFRVRJTkciOiJoZWxsbyIsIkNPTkZfTEFCRUwiOiJsb2NhbCIsIkNPTkZfTUFSS0VSIjoibW9kaWZpZWQtaW4td29ya3NwYWNlIiwiR0lUSFVCX0FDVElPTiI6ImxvY2FsIiwiR0lUSFVCX0FDVElPTlMiOiJ0cnVlIiwiR0lUSFVCX0FDVElPTl9QQVRIIjoiL2hvbWUvcnVubmVyL3dvcmsvRWFzeUNJL0Vhc3lDSS8uL3Rlc3RzL2NvbmZvcm1hbmNlL2FjdGlvbnMvY29tcG9zaXRlLXByb2JlIiwiR0lUSFVCX0FDVElPTl9SRUYiOiIiLCJHSVRIVUJfQUNUSU9OX1JFUE9TSVRPUlkiOiIiLCJHSVRIVUJfQUNUT1IiOiJHcmF2ZWxhdyIsIkdJVEhVQl9BQ1RPUl9JRCI6IjYzNDQwOTMyIiwiR0lUSFVCX0FQSV9VUkwiOiJodHRwczovL2FwaS5naXRodWIuY29tIiwiR0lUSFVCX0FSVElGQUNUUyI6Ii9ob21lL3J1bm5lci93b3JrL190ZW1wL19ydW5uZXJfZmlsZV9jb21tYW5kcy9hcnRpZmFjdHNfMzcwMzIyNzEtM2I1Ni00ODUxLTk3YWYtNjA5ZWUzYjEyZjU1IiwiR0lUSFVCX0FSVElGQUNUU19MSVNUIjoiL2hvbWUvcnVubmVyL3dvcmsvX3RlbXAvX3J1bm5lcl9maWxlX2NvbW1hbmRzL2FydGlmYWN0c19saXN0XzM3MDMyMjcxLTNiNTYtNDg1MS05N2FmLTYwOWVlM2IxMmY1NSIsIkdJVEhVQl9CQVNFX1JFRiI6IiIsIkdJVEhVQl9FTlYiOiIvaG9tZS9ydW5uZXIvd29yay9fdGVtcC9fcnVubmVyX2ZpbGVfY29tbWFuZHMvc2V0X2Vudl8zNzAzMjI3MS0zYjU2LTQ4NTEtOTdhZi02MDllZTNiMTJmNTUiLCJHSVRIVUJfRVZFTlRfTkFNRSI6IndvcmtmbG93X2Rpc3BhdGNoIiwiR0lUSFVCX0VWRU5UX1BBVEgiOiIvaG9tZS9ydW5uZXIvd29yay9fdGVtcC9fZ2l0aHViX3dvcmtmbG93L2V2ZW50Lmpzb24iLCJHSVRIVUJfR1JBUEhRTF9VUkwiOiJodHRwczovL2FwaS5naXRodWIuY29tL2dyYXBocWwiLCJHSVRIVUJfSEVBRF9SRUYiOiIiLCJHSVRIVUJfSk9CIjoiY29tcG9zaXRlIiwiR0lUSFVCX09VVFBVVCI6Ii9ob21lL3J1bm5lci93b3JrL190ZW1wL19ydW5uZXJfZmlsZV9jb21tYW5kcy9zZXRfb3V0cHV0XzM3MDMyMjcxLTNiNTYtNDg1MS05N2FmLTYwOWVlM2IxMmY1NSIsIkdJVEhVQl9QQVRIIjoiL2hvbWUvcnVubmVyL3dvcmsvX3RlbXAvX3J1bm5lcl9maWxlX2NvbW1hbmRzL2FkZF9wYXRoXzM3MDMyMjcxLTNiNTYtNDg1MS05N2FmLTYwOWVlM2IxMmY1NSIsIkdJVEhVQl9SRUYiOiJyZWZzL2hlYWRzL21haW4iLCJHSVRIVUJfUkVGX05BTUUiOiJtYWluIiwiR0lUSFVCX1JFRl9QUk9URUNURUQiOiJmYWxzZSIsIkdJVEhVQl9SRUZfVFlQRSI6ImJyYW5jaCIsIkdJVEhVQl9SRVBPU0lUT1JZIjoiR3JhdmVsYXcvRWFzeUNJIiwiR0lUSFVCX1JFUE9TSVRPUllfSUQiOiIxNDAxMTY5Nzk0IiwiR0lUSFVCX1JFUE9TSVRPUllfT1dORVIiOiJHcmF2ZWxhdyIsIkdJVEhVQl9SRVBPU0lUT1JZX09XTkVSX0lEIjoiNjM0NDA5MzIiLCJHSVRIVUJfUkVURU5USU9OX0RBWVMiOiI5MCIsIkdJVEhVQl9SVU5fQVRURU1QVCI6IjEiLCJHSVRIVUJfUlVOX0lEIjoiNDc1NDg3NDExOTciLCJHSVRIVUJfUlVOX05VTUJFUiI6IjEiLCJHSVRIVUJfU0VSVkVSX1VSTCI6Imh0dHBzOi8vZ2l0aHViLmNvbSIsIkdJVEhVQl9TSEEiOiI4NzEzYTVjYjhhZjQyOGI2ZTMwYTZkYzI0OWM3NTE5MWNjM2U4Yjc3IiwiR0lUSFVCX1NUQVRFIjoiL2hvbWUvcnVubmVyL3dvcmsvX3RlbXAvX3J1bm5lcl9maWxlX2NvbW1hbmRzL3NhdmVfc3RhdGVfMzcwMzIyNzEtM2I1Ni00ODUxLTk3YWYtNjA5ZWUzYjEyZjU1IiwiR0lUSFVCX1NURVBfU1VNTUFSWSI6Ii9ob21lL3J1bm5lci93b3JrL190ZW1wL19ydW5uZXJfZmlsZV9jb21tYW5kcy9zdGVwX3N1bW1hcnlfMzcwMzIyNzEtM2I1Ni00ODUxLTk3YWYtNjA5ZWUzYjEyZjU1IiwiR0lUSFVCX1RSSUdHRVJJTkdfQUNUT1IiOiJHcmF2ZWxhdyIsIkdJVEhVQl9XT1JLRkxPVyI6ImNvbmZvcm1hbmNlLWFjdGlvbnMiLCJHSVRIVUJfV09SS0ZMT1dfUkVGIjoiR3JhdmVsYXcvRWFzeUNJLy5naXRodWIvd29ya2Zsb3dzL2NvbmZvcm1hbmNlLWFjdGlvbnMueW1sQHJlZnMvaGVhZHMvbWFpbiIsIkdJVEhVQl9XT1JLRkxPV19TSEEiOiI4NzEzYTVjYjhhZjQyOGI2ZTMwYTZkYzI0OWM3NTE5MWNjM2U4Yjc3IiwiR0lUSFVCX1dPUktTUEFDRSI6Ii9ob21lL3J1bm5lci93b3JrL0Vhc3lDSS9FYXN5Q0kiLCJSVU5ORVJfQVJDSCI6Ilg2NCIsIlJVTk5FUl9FTlZJUk9OTUVOVCI6ImdpdGh1Yi1ob3N0ZWQiLCJSVU5ORVJfTkFNRSI6IkdpdEh1YiBBY3Rpb25zIDEwMDAwMDg2NjYiLCJSVU5ORVJfT1MiOiJMaW51eCIsIlJVTk5FUl9URU1QIjoiL2hvbWUvcnVubmVyL3dvcmsvX3RlbXAiLCJSVU5ORVJfVE9PTF9DQUNIRSI6Ii9vcHQvaG9zdGVkdG9vbGNhY2hlIiwiUlVOTkVSX1RSQUNLSU5HX0lEIjoiZ2l0aHViXzQ4MmVlNDVjLTI0OTUtNGNiYi05NDJiLTI4NzQyOGU3MmJlYSIsIlJVTk5FUl9XT1JLU1BBQ0UiOiIvaG9tZS9ydW5uZXIvd29yay9FYXN5Q0kiLCJDSSI6InRydWUifSwibmFtZXNfb25seSI6WyJBQ1RJT05TX09SQ0hFU1RSQVRJT05fSUQiLCJBQ1RJT05TX1JVTk5FUl9BQ1RJT05fQVJDSElWRV9DQUNIRSIsIkFDVElPTlNfUlVOTkVSX1JFVFVSTl9KT0JfUkVTVUxUX0ZPUl9IT1NURUQiXX0=
+##[end-action id=local.first;outcome=success;conclusion=success;duration_ms=207]
+##[group]Run Gravelaw/EasyCI/tests/conformance/actions/composite-probe@8713a5cb8af428b6e30a6dc249c75191cc3e8b77
+with:
+  label: self
+  greeting: hi
+##[endgroup]
+##[start-action display=Run export CONF_MARKER="$(cat "$GITHUB_ACTION_PATH/marker.txt" 2>&1)";id=self.first]
+##[group]Run export CONF_MARKER="$(cat "$GITHUB_ACTION_PATH/marker.txt" 2>&1)"
+[36;1mexport CONF_MARKER="$(cat "$GITHUB_ACTION_PATH/marker.txt" 2>&1)"[0m
+[36;1mnode "$GITHUB_ACTION_PATH/observe.js" "comp-self"[0m
+[36;1mecho "comp-out=hi-done" >> "$GITHUB_OUTPUT"[0m
+shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+env:
+  CONF_GREETING: hi
+  CONF_LABEL: self
+  CONF_ACTION_PATH: /home/runner/work/_actions/Gravelaw/EasyCI/8713a5cb8af428b6e30a6dc249c75191cc3e8b77/tests/conformance/actions/composite-probe
+##[endgroup]
+EASYCI-CONFORMANCE-OBSERVATION comp-self eyJuYW1lIjoiY29tcC1zZWxmIiwicGxhdGZvcm0iOiJsaW51eCIsIm5vZGUiOiJ2MjIuMjMuNSIsImN3ZCI6Ii9ob21lL3J1bm5lci93b3JrL0Vhc3lDSS9FYXN5Q0kiLCJwYXRoIjpbIi9zbmFwL2JpbiIsIi9ob21lL3J1bm5lci8ubG9jYWwvYmluIiwiL29wdC9waXB4X2JpbiIsIi9ob21lL3J1bm5lci8uY2FyZ28vYmluIiwiL2hvbWUvcnVubmVyLy5jb25maWcvY29tcG9zZXIvdmVuZG9yL2JpbiIsIi91c3IvbG9jYWwvLmdoY3VwL2JpbiIsIi9ob21lL3J1bm5lci8uZG90bmV0L3Rvb2xzIiwiL3Vzci9sb2NhbC9zYmluIiwiL3Vzci9sb2NhbC9iaW4iLCIvdXNyL3NiaW4iLCIvdXNyL2JpbiIsIi9zYmluIiwiL2JpbiIsIi91c3IvZ2FtZXMiLCIvdXNyL2xvY2FsL2dhbWVzIiwiL3NuYXAvYmluIl0sImVudiI6eyJDT05GX0FDVElPTl9QQVRIIjoiL2hvbWUvcnVubmVyL3dvcmsvX2FjdGlvbnMvR3JhdmVsYXcvRWFzeUNJLzg3MTNhNWNiOGFmNDI4YjZlMzBhNmRjMjQ5Yzc1MTkxY2MzZThiNzcvdGVzdHMvY29uZm9ybWFuY2UvYWN0aW9ucy9jb21wb3NpdGUtcHJvYmUiLCJDT05GX0dSRUVUSU5HIjoiaGkiLCJDT05GX0xBQkVMIjoic2VsZiIsIkNPTkZfTUFSS0VSIjoiY29tbWl0dGVkIiwiR0lUSFVCX0FDVElPTiI6InNlbGYiLCJHSVRIVUJfQUNUSU9OUyI6InRydWUiLCJHSVRIVUJfQUNUSU9OX1BBVEgiOiIvaG9tZS9ydW5uZXIvd29yay9fYWN0aW9ucy9HcmF2ZWxhdy9FYXN5Q0kvODcxM2E1Y2I4YWY0MjhiNmUzMGE2ZGMyNDljNzUxOTFjYzNlOGI3Ny90ZXN0cy9jb25mb3JtYW5jZS9hY3Rpb25zL2NvbXBvc2l0ZS1wcm9iZSIsIkdJVEhVQl9BQ1RJT05fUkVGIjoiIiwiR0lUSFVCX0FDVElPTl9SRVBPU0lUT1JZIjoiIiwiR0lUSFVCX0FDVE9SIjoiR3JhdmVsYXciLCJHSVRIVUJfQUNUT1JfSUQiOiI2MzQ0MDkzMiIsIkdJVEhVQl9BUElfVVJMIjoiaHR0cHM6Ly9hcGkuZ2l0aHViLmNvbSIsIkdJVEhVQl9BUlRJRkFDVFMiOiIvaG9tZS9ydW5uZXIvd29yay9fdGVtcC9fcnVubmVyX2ZpbGVfY29tbWFuZHMvYXJ0aWZhY3RzX2NlYjY0OGEwLTAzNDktNDIzMi1iNGIxLTI3NGIzNjZkOTNlNyIsIkdJVEhVQl9BUlRJRkFDVFNfTElTVCI6Ii9ob21lL3J1bm5lci93b3JrL190ZW1wL19ydW5uZXJfZmlsZV9jb21tYW5kcy9hcnRpZmFjdHNfbGlzdF9jZWI2NDhhMC0wMzQ5LTQyMzItYjRiMS0yNzRiMzY2ZDkzZTciLCJHSVRIVUJfQkFTRV9SRUYiOiIiLCJHSVRIVUJfRU5WIjoiL2hvbWUvcnVubmVyL3dvcmsvX3RlbXAvX3J1bm5lcl9maWxlX2NvbW1hbmRzL3NldF9lbnZfY2ViNjQ4YTAtMDM0OS00MjMyLWI0YjEtMjc0YjM2NmQ5M2U3IiwiR0lUSFVCX0VWRU5UX05BTUUiOiJ3b3JrZmxvd19kaXNwYXRjaCIsIkdJVEhVQl9FVkVOVF9QQVRIIjoiL2hvbWUvcnVubmVyL3dvcmsvX3RlbXAvX2dpdGh1Yl93b3JrZmxvdy9ldmVudC5qc29uIiwiR0lUSFVCX0dSQVBIUUxfVVJMIjoiaHR0cHM6Ly9hcGkuZ2l0aHViLmNvbS9ncmFwaHFsIiwiR0lUSFVCX0hFQURfUkVGIjoiIiwiR0lUSFVCX0pPQiI6ImNvbXBvc2l0ZSIsIkdJVEhVQl9PVVRQVVQiOiIvaG9tZS9ydW5uZXIvd29yay9fdGVtcC9fcnVubmVyX2ZpbGVfY29tbWFuZHMvc2V0X291dHB1dF9jZWI2NDhhMC0wMzQ5LTQyMzItYjRiMS0yNzRiMzY2ZDkzZTciLCJHSVRIVUJfUEFUSCI6Ii9ob21lL3J1bm5lci93b3JrL190ZW1wL19ydW5uZXJfZmlsZV9jb21tYW5kcy9hZGRfcGF0aF9jZWI2NDhhMC0wMzQ5LTQyMzItYjRiMS0yNzRiMzY2ZDkzZTciLCJHSVRIVUJfUkVGIjoicmVmcy9oZWFkcy9tYWluIiwiR0lUSFVCX1JFRl9OQU1FIjoibWFpbiIsIkdJVEhVQl9SRUZfUFJPVEVDVEVEIjoiZmFsc2UiLCJHSVRIVUJfUkVGX1RZUEUiOiJicmFuY2giLCJHSVRIVUJfUkVQT1NJVE9SWSI6IkdyYXZlbGF3L0Vhc3lDSSIsIkdJVEhVQl9SRVBPU0lUT1JZX0lEIjoiMTQwMTE2OTc5NCIsIkdJVEhVQl9SRVBPU0lUT1JZX09XTkVSIjoiR3JhdmVsYXciLCJHSVRIVUJfUkVQT1NJVE9SWV9PV05FUl9JRCI6IjYzNDQwOTMyIiwiR0lUSFVCX1JFVEVOVElPTl9EQVlTIjoiOTAiLCJHSVRIVUJfUlVOX0FUVEVNUFQiOiIxIiwiR0lUSFVCX1JVTl9JRCI6IjQ3NTQ4NzQxMTk3IiwiR0lUSFVCX1JVTl9OVU1CRVIiOiIxIiwiR0lUSFVCX1NFUlZFUl9VUkwiOiJodHRwczovL2dpdGh1Yi5jb20iLCJHSVRIVUJfU0hBIjoiODcxM2E1Y2I4YWY0MjhiNmUzMGE2ZGMyNDljNzUxOTFjYzNlOGI3NyIsIkdJVEhVQl9TVEFURSI6Ii9ob21lL3J1bm5lci93b3JrL190ZW1wL19ydW5uZXJfZmlsZV9jb21tYW5kcy9zYXZlX3N0YXRlX2NlYjY0OGEwLTAzNDktNDIzMi1iNGIxLTI3NGIzNjZkOTNlNyIsIkdJVEhVQl9TVEVQX1NVTU1BUlkiOiIvaG9tZS9ydW5uZXIvd29yay9fdGVtcC9fcnVubmVyX2ZpbGVfY29tbWFuZHMvc3RlcF9zdW1tYXJ5X2NlYjY0OGEwLTAzNDktNDIzMi1iNGIxLTI3NGIzNjZkOTNlNyIsIkdJVEhVQl9UUklHR0VSSU5HX0FDVE9SIjoiR3JhdmVsYXciLCJHSVRIVUJfV09SS0ZMT1ciOiJjb25mb3JtYW5jZS1hY3Rpb25zIiwiR0lUSFVCX1dPUktGTE9XX1JFRiI6IkdyYXZlbGF3L0Vhc3lDSS8uZ2l0aHViL3dvcmtmbG93cy9jb25mb3JtYW5jZS1hY3Rpb25zLnltbEByZWZzL2hlYWRzL21haW4iLCJHSVRIVUJfV09SS0ZMT1dfU0hBIjoiODcxM2E1Y2I4YWY0MjhiNmUzMGE2ZGMyNDljNzUxOTFjYzNlOGI3NyIsIkdJVEhVQl9XT1JLU1BBQ0UiOiIvaG9tZS9ydW5uZXIvd29yay9FYXN5Q0kvRWFzeUNJIiwiUlVOTkVSX0FSQ0giOiJYNjQiLCJSVU5ORVJfRU5WSVJPTk1FTlQiOiJnaXRodWItaG9zdGVkIiwiUlVOTkVSX05BTUUiOiJHaXRIdWIgQWN0aW9ucyAxMDAwMDA4NjY2IiwiUlVOTkVSX09TIjoiTGludXgiLCJSVU5ORVJfVEVNUCI6Ii9ob21lL3J1bm5lci93b3JrL190ZW1wIiwiUlVOTkVSX1RPT0xfQ0FDSEUiOiIvb3B0L2hvc3RlZHRvb2xjYWNoZSIsIlJVTk5FUl9UUkFDS0lOR19JRCI6ImdpdGh1Yl80ODJlZTQ1Yy0yNDk1LTRjYmItOTQyYi0yODc0MjhlNzJiZWEiLCJSVU5ORVJfV09SS1NQQUNFIjoiL2hvbWUvcnVubmVyL3dvcmsvRWFzeUNJIiwiQ0kiOiJ0cnVlIn0sIm5hbWVzX29ubHkiOlsiQUNUSU9OU19PUkNIRVNUUkFUSU9OX0lEIiwiQUNUSU9OU19SVU5ORVJfQUNUSU9OX0FSQ0hJVkVfQ0FDSEUiLCJBQ1RJT05TX1JVTk5FUl9SRVRVUk5fSk9CX1JFU1VMVF9GT1JfSE9TVEVEIl19
+##[end-action id=self.first;outcome=success;conclusion=success;duration_ms=49]
+##[group]Run Gravelaw/EasyCI/tests/conformance/actions/composite-probe@main
+with:
+  label: remote
+  greeting: hello
+##[endgroup]
+##[start-action display=Run export CONF_MARKER="$(cat "$GITHUB_ACTION_PATH/marker.txt" 2>&1)";id=remote.first]
+##[group]Run export CONF_MARKER="$(cat "$GITHUB_ACTION_PATH/marker.txt" 2>&1)"
+[36;1mexport CONF_MARKER="$(cat "$GITHUB_ACTION_PATH/marker.txt" 2>&1)"[0m
+[36;1mnode "$GITHUB_ACTION_PATH/observe.js" "comp-remote"[0m
+[36;1mecho "comp-out=hello-done" >> "$GITHUB_OUTPUT"[0m
+shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+env:
+  CONF_GREETING: hello
+  CONF_LABEL: remote
+  CONF_ACTION_PATH: /home/runner/work/_actions/Gravelaw/EasyCI/main/tests/conformance/actions/composite-probe
+##[endgroup]
+EASYCI-CONFORMANCE-OBSERVATION comp-remote eyJuYW1lIjoiY29tcC1yZW1vdGUiLCJwbGF0Zm9ybSI6ImxpbnV4Iiwibm9kZSI6InYyMi4yMy41IiwiY3dkIjoiL2hvbWUvcnVubmVyL3dvcmsvRWFzeUNJL0Vhc3lDSSIsInBhdGgiOlsiL3NuYXAvYmluIiwiL2hvbWUvcnVubmVyLy5sb2NhbC9iaW4iLCIvb3B0L3BpcHhfYmluIiwiL2hvbWUvcnVubmVyLy5jYXJnby9iaW4iLCIvaG9tZS9ydW5uZXIvLmNvbmZpZy9jb21wb3Nlci92ZW5kb3IvYmluIiwiL3Vzci9sb2NhbC8uZ2hjdXAvYmluIiwiL2hvbWUvcnVubmVyLy5kb3RuZXQvdG9vbHMiLCIvdXNyL2xvY2FsL3NiaW4iLCIvdXNyL2xvY2FsL2JpbiIsIi91c3Ivc2JpbiIsIi91c3IvYmluIiwiL3NiaW4iLCIvYmluIiwiL3Vzci9nYW1lcyIsIi91c3IvbG9jYWwvZ2FtZXMiLCIvc25hcC9iaW4iXSwiZW52Ijp7IkNPTkZfQUNUSU9OX1BBVEgiOiIvaG9tZS9ydW5uZXIvd29yay9fYWN0aW9ucy9HcmF2ZWxhdy9FYXN5Q0kvbWFpbi90ZXN0cy9jb25mb3JtYW5jZS9hY3Rpb25zL2NvbXBvc2l0ZS1wcm9iZSIsIkNPTkZfR1JFRVRJTkciOiJoZWxsbyIsIkNPTkZfTEFCRUwiOiJyZW1vdGUiLCJDT05GX01BUktFUiI6ImNvbW1pdHRlZCIsIkdJVEhVQl9BQ1RJT04iOiJyZW1vdGUiLCJHSVRIVUJfQUNUSU9OUyI6InRydWUiLCJHSVRIVUJfQUNUSU9OX1BBVEgiOiIvaG9tZS9ydW5uZXIvd29yay9fYWN0aW9ucy9HcmF2ZWxhdy9FYXN5Q0kvbWFpbi90ZXN0cy9jb25mb3JtYW5jZS9hY3Rpb25zL2NvbXBvc2l0ZS1wcm9iZSIsIkdJVEhVQl9BQ1RJT05fUkVGIjoiIiwiR0lUSFVCX0FDVElPTl9SRVBPU0lUT1JZIjoiIiwiR0lUSFVCX0FDVE9SIjoiR3JhdmVsYXciLCJHSVRIVUJfQUNUT1JfSUQiOiI2MzQ0MDkzMiIsIkdJVEhVQl9BUElfVVJMIjoiaHR0cHM6Ly9hcGkuZ2l0aHViLmNvbSIsIkdJVEhVQl9BUlRJRkFDVFMiOiIvaG9tZS9ydW5uZXIvd29yay9fdGVtcC9fcnVubmVyX2ZpbGVfY29tbWFuZHMvYXJ0aWZhY3RzX2JlNTAyYmQ5LWYxZWYtNGEwNy05ZjJlLTZhNWM3MTA2YjcwNSIsIkdJVEhVQl9BUlRJRkFDVFNfTElTVCI6Ii9ob21lL3J1bm5lci93b3JrL190ZW1wL19ydW5uZXJfZmlsZV9jb21tYW5kcy9hcnRpZmFjdHNfbGlzdF9iZTUwMmJkOS1mMWVmLTRhMDctOWYyZS02YTVjNzEwNmI3MDUiLCJHSVRIVUJfQkFTRV9SRUYiOiIiLCJHSVRIVUJfRU5WIjoiL2hvbWUvcnVubmVyL3dvcmsvX3RlbXAvX3J1bm5lcl9maWxlX2NvbW1hbmRzL3NldF9lbnZfYmU1MDJiZDktZjFlZi00YTA3LTlmMmUtNmE1YzcxMDZiNzA1IiwiR0lUSFVCX0VWRU5UX05BTUUiOiJ3b3JrZmxvd19kaXNwYXRjaCIsIkdJVEhVQl9FVkVOVF9QQVRIIjoiL2hvbWUvcnVubmVyL3dvcmsvX3RlbXAvX2dpdGh1Yl93b3JrZmxvdy9ldmVudC5qc29uIiwiR0lUSFVCX0dSQVBIUUxfVVJMIjoiaHR0cHM6Ly9hcGkuZ2l0aHViLmNvbS9ncmFwaHFsIiwiR0lUSFVCX0hFQURfUkVGIjoiIiwiR0lUSFVCX0pPQiI6ImNvbXBvc2l0ZSIsIkdJVEhVQl9PVVRQVVQiOiIvaG9tZS9ydW5uZXIvd29yay9fdGVtcC9fcnVubmVyX2ZpbGVfY29tbWFuZHMvc2V0X291dHB1dF9iZTUwMmJkOS1mMWVmLTRhMDctOWYyZS02YTVjNzEwNmI3MDUiLCJHSVRIVUJfUEFUSCI6Ii9ob21lL3J1bm5lci93b3JrL190ZW1wL19ydW5uZXJfZmlsZV9jb21tYW5kcy9hZGRfcGF0aF9iZTUwMmJkOS1mMWVmLTRhMDctOWYyZS02YTVjNzEwNmI3MDUiLCJHSVRIVUJfUkVGIjoicmVmcy9oZWFkcy9tYWluIiwiR0lUSFVCX1JFRl9OQU1FIjoibWFpbiIsIkdJVEhVQl9SRUZfUFJPVEVDVEVEIjoiZmFsc2UiLCJHSVRIVUJfUkVGX1RZUEUiOiJicmFuY2giLCJHSVRIVUJfUkVQT1NJVE9SWSI6IkdyYXZlbGF3L0Vhc3lDSSIsIkdJVEhVQl9SRVBPU0lUT1JZX0lEIjoiMTQwMTE2OTc5NCIsIkdJVEhVQl9SRVBPU0lUT1JZX09XTkVSIjoiR3JhdmVsYXciLCJHSVRIVUJfUkVQT1NJVE9SWV9PV05FUl9JRCI6IjYzNDQwOTMyIiwiR0lUSFVCX1JFVEVOVElPTl9EQVlTIjoiOTAiLCJHSVRIVUJfUlVOX0FUVEVNUFQiOiIxIiwiR0lUSFVCX1JVTl9JRCI6IjQ3NTQ4NzQxMTk3IiwiR0lUSFVCX1JVTl9OVU1CRVIiOiIxIiwiR0lUSFVCX1NFUlZFUl9VUkwiOiJodHRwczovL2dpdGh1Yi5jb20iLCJHSVRIVUJfU0hBIjoiODcxM2E1Y2I4YWY0MjhiNmUzMGE2ZGMyNDljNzUxOTFjYzNlOGI3NyIsIkdJVEhVQl9TVEFURSI6Ii9ob21lL3J1bm5lci93b3JrL190ZW1wL19ydW5uZXJfZmlsZV9jb21tYW5kcy9zYXZlX3N0YXRlX2JlNTAyYmQ5LWYxZWYtNGEwNy05ZjJlLTZhNWM3MTA2YjcwNSIsIkdJVEhVQl9TVEVQX1NVTU1BUlkiOiIvaG9tZS9ydW5uZXIvd29yay9fdGVtcC9fcnVubmVyX2ZpbGVfY29tbWFuZHMvc3RlcF9zdW1tYXJ5X2JlNTAyYmQ5LWYxZWYtNGEwNy05ZjJlLTZhNWM3MTA2YjcwNSIsIkdJVEhVQl9UUklHR0VSSU5HX0FDVE9SIjoiR3JhdmVsYXciLCJHSVRIVUJfV09SS0ZMT1ciOiJjb25mb3JtYW5jZS1hY3Rpb25zIiwiR0lUSFVCX1dPUktGTE9XX1JFRiI6IkdyYXZlbGF3L0Vhc3lDSS8uZ2l0aHViL3dvcmtmbG93cy9jb25mb3JtYW5jZS1hY3Rpb25zLnltbEByZWZzL2hlYWRzL21haW4iLCJHSVRIVUJfV09SS0ZMT1dfU0hBIjoiODcxM2E1Y2I4YWY0MjhiNmUzMGE2ZGMyNDljNzUxOTFjYzNlOGI3NyIsIkdJVEhVQl9XT1JLU1BBQ0UiOiIvaG9tZS9ydW5uZXIvd29yay9FYXN5Q0kvRWFzeUNJIiwiUlVOTkVSX0FSQ0giOiJYNjQiLCJSVU5ORVJfRU5WSVJPTk1FTlQiOiJnaXRodWItaG9zdGVkIiwiUlVOTkVSX05BTUUiOiJHaXRIdWIgQWN0aW9ucyAxMDAwMDA4NjY2IiwiUlVOTkVSX09TIjoiTGludXgiLCJSVU5ORVJfVEVNUCI6Ii9ob21lL3J1bm5lci93b3JrL190ZW1wIiwiUlVOTkVSX1RPT0xfQ0FDSEUiOiIvb3B0L2hvc3RlZHRvb2xjYWNoZSIsIlJVTk5FUl9UUkFDS0lOR19JRCI6ImdpdGh1Yl80ODJlZTQ1Yy0yNDk1LTRjYmItOTQyYi0yODc0MjhlNzJiZWEiLCJSVU5ORVJfV09SS1NQQUNFIjoiL2hvbWUvcnVubmVyL3dvcmsvRWFzeUNJIiwiQ0kiOiJ0cnVlIn0sIm5hbWVzX29ubHkiOlsiQUNUSU9OU19PUkNIRVNUUkFUSU9OX0lEIiwiQUNUSU9OU19SVU5ORVJfQUNUSU9OX0FSQ0hJVkVfQ0FDSEUiLCJBQ1RJT05TX1JVTk5FUl9SRVRVUk5fSk9CX1JFU1VMVF9GT1JfSE9TVEVEIl19
+##[end-action id=remote.first;outcome=success;conclusion=success;duration_ms=49]
+##[group]Run mkdir -p generated-action
+[36;1mmkdir -p generated-action[0m
+[36;1mcp tests/conformance/actions/composite-probe/action.yml generated-action/action.yml[0m
+[36;1mcp tests/conformance/actions/composite-probe/observe.js generated-action/observe.js[0m
+[36;1mecho generated > generated-action/marker.txt[0m
+shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+##[endgroup]
+Prepare all required actions
+##[group]Run ./generated-action
+with:
+  label: generated
+  greeting: hello
+##[endgroup]
+##[start-action display=Run export CONF_MARKER="$(cat "$GITHUB_ACTION_PATH/marker.txt" 2>&1)";id=generated.first]
+##[group]Run export CONF_MARKER="$(cat "$GITHUB_ACTION_PATH/marker.txt" 2>&1)"
+[36;1mexport CONF_MARKER="$(cat "$GITHUB_ACTION_PATH/marker.txt" 2>&1)"[0m
+[36;1mnode "$GITHUB_ACTION_PATH/observe.js" "comp-generated"[0m
+[36;1mecho "comp-out=hello-done" >> "$GITHUB_OUTPUT"[0m
+shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+env:
+  CONF_GREETING: hello
+  CONF_LABEL: generated
+  CONF_ACTION_PATH: /home/runner/work/EasyCI/EasyCI/./generated-action
+##[endgroup]
+EASYCI-CONFORMANCE-OBSERVATION comp-generated eyJuYW1lIjoiY29tcC1nZW5lcmF0ZWQiLCJwbGF0Zm9ybSI6ImxpbnV4Iiwibm9kZSI6InYyMi4yMy41IiwiY3dkIjoiL2hvbWUvcnVubmVyL3dvcmsvRWFzeUNJL0Vhc3lDSSIsInBhdGgiOlsiL3NuYXAvYmluIiwiL2hvbWUvcnVubmVyLy5sb2NhbC9iaW4iLCIvb3B0L3BpcHhfYmluIiwiL2hvbWUvcnVubmVyLy5jYXJnby9iaW4iLCIvaG9tZS9ydW5uZXIvLmNvbmZpZy9jb21wb3Nlci92ZW5kb3IvYmluIiwiL3Vzci9sb2NhbC8uZ2hjdXAvYmluIiwiL2hvbWUvcnVubmVyLy5kb3RuZXQvdG9vbHMiLCIvdXNyL2xvY2FsL3NiaW4iLCIvdXNyL2xvY2FsL2JpbiIsIi91c3Ivc2JpbiIsIi91c3IvYmluIiwiL3NiaW4iLCIvYmluIiwiL3Vzci9nYW1lcyIsIi91c3IvbG9jYWwvZ2FtZXMiLCIvc25hcC9iaW4iXSwiZW52Ijp7IkNPTkZfQUNUSU9OX1BBVEgiOiIvaG9tZS9ydW5uZXIvd29yay9FYXN5Q0kvRWFzeUNJLy4vZ2VuZXJhdGVkLWFjdGlvbiIsIkNPTkZfR1JFRVRJTkciOiJoZWxsbyIsIkNPTkZfTEFCRUwiOiJnZW5lcmF0ZWQiLCJDT05GX01BUktFUiI6ImdlbmVyYXRlZCIsIkdJVEhVQl9BQ1RJT04iOiJnZW5lcmF0ZWQiLCJHSVRIVUJfQUNUSU9OUyI6InRydWUiLCJHSVRIVUJfQUNUSU9OX1BBVEgiOiIvaG9tZS9ydW5uZXIvd29yay9FYXN5Q0kvRWFzeUNJLy4vZ2VuZXJhdGVkLWFjdGlvbiIsIkdJVEhVQl9BQ1RJT05fUkVGIjoiIiwiR0lUSFVCX0FDVElPTl9SRVBPU0lUT1JZIjoiIiwiR0lUSFVCX0FDVE9SIjoiR3JhdmVsYXciLCJHSVRIVUJfQUNUT1JfSUQiOiI2MzQ0MDkzMiIsIkdJVEhVQl9BUElfVVJMIjoiaHR0cHM6Ly9hcGkuZ2l0aHViLmNvbSIsIkdJVEhVQl9BUlRJRkFDVFMiOiIvaG9tZS9ydW5uZXIvd29yay9fdGVtcC9fcnVubmVyX2ZpbGVfY29tbWFuZHMvYXJ0aWZhY3RzXzkxMzM2ZTI1LTliNWItNDRmNi04ODM3LWZhZWExZjkyNWQxNyIsIkdJVEhVQl9BUlRJRkFDVFNfTElTVCI6Ii9ob21lL3J1bm5lci93b3JrL190ZW1wL19ydW5uZXJfZmlsZV9jb21tYW5kcy9hcnRpZmFjdHNfbGlzdF85MTMzNmUyNS05YjViLTQ0ZjYtODgzNy1mYWVhMWY5MjVkMTciLCJHSVRIVUJfQkFTRV9SRUYiOiIiLCJHSVRIVUJfRU5WIjoiL2hvbWUvcnVubmVyL3dvcmsvX3RlbXAvX3J1bm5lcl9maWxlX2NvbW1hbmRzL3NldF9lbnZfOTEzMzZlMjUtOWI1Yi00NGY2LTg4MzctZmFlYTFmOTI1ZDE3IiwiR0lUSFVCX0VWRU5UX05BTUUiOiJ3b3JrZmxvd19kaXNwYXRjaCIsIkdJVEhVQl9FVkVOVF9QQVRIIjoiL2hvbWUvcnVubmVyL3dvcmsvX3RlbXAvX2dpdGh1Yl93b3JrZmxvdy9ldmVudC5qc29uIiwiR0lUSFVCX0dSQVBIUUxfVVJMIjoiaHR0cHM6Ly9hcGkuZ2l0aHViLmNvbS9ncmFwaHFsIiwiR0lUSFVCX0hFQURfUkVGIjoiIiwiR0lUSFVCX0pPQiI6ImNvbXBvc2l0ZSIsIkdJVEhVQl9PVVRQVVQiOiIvaG9tZS9ydW5uZXIvd29yay9fdGVtcC9fcnVubmVyX2ZpbGVfY29tbWFuZHMvc2V0X291dHB1dF85MTMzNmUyNS05YjViLTQ0ZjYtODgzNy1mYWVhMWY5MjVkMTciLCJHSVRIVUJfUEFUSCI6Ii9ob21lL3J1bm5lci93b3JrL190ZW1wL19ydW5uZXJfZmlsZV9jb21tYW5kcy9hZGRfcGF0aF85MTMzNmUyNS05YjViLTQ0ZjYtODgzNy1mYWVhMWY5MjVkMTciLCJHSVRIVUJfUkVGIjoicmVmcy9oZWFkcy9tYWluIiwiR0lUSFVCX1JFRl9OQU1FIjoibWFpbiIsIkdJVEhVQl9SRUZfUFJPVEVDVEVEIjoiZmFsc2UiLCJHSVRIVUJfUkVGX1RZUEUiOiJicmFuY2giLCJHSVRIVUJfUkVQT1NJVE9SWSI6IkdyYXZlbGF3L0Vhc3lDSSIsIkdJVEhVQl9SRVBPU0lUT1JZX0lEIjoiMTQwMTE2OTc5NCIsIkdJVEhVQl9SRVBPU0lUT1JZX09XTkVSIjoiR3JhdmVsYXciLCJHSVRIVUJfUkVQT1NJVE9SWV9PV05FUl9JRCI6IjYzNDQwOTMyIiwiR0lUSFVCX1JFVEVOVElPTl9EQVlTIjoiOTAiLCJHSVRIVUJfUlVOX0FUVEVNUFQiOiIxIiwiR0lUSFVCX1JVTl9JRCI6IjQ3NTQ4NzQxMTk3IiwiR0lUSFVCX1JVTl9OVU1CRVIiOiIxIiwiR0lUSFVCX1NFUlZFUl9VUkwiOiJodHRwczovL2dpdGh1Yi5jb20iLCJHSVRIVUJfU0hBIjoiODcxM2E1Y2I4YWY0MjhiNmUzMGE2ZGMyNDljNzUxOTFjYzNlOGI3NyIsIkdJVEhVQl9TVEFURSI6Ii9ob21lL3J1bm5lci93b3JrL190ZW1wL19ydW5uZXJfZmlsZV9jb21tYW5kcy9zYXZlX3N0YXRlXzkxMzM2ZTI1LTliNWItNDRmNi04ODM3LWZhZWExZjkyNWQxNyIsIkdJVEhVQl9TVEVQX1NVTU1BUlkiOiIvaG9tZS9ydW5uZXIvd29yay9fdGVtcC9fcnVubmVyX2ZpbGVfY29tbWFuZHMvc3RlcF9zdW1tYXJ5XzkxMzM2ZTI1LTliNWItNDRmNi04ODM3LWZhZWExZjkyNWQxNyIsIkdJVEhVQl9UUklHR0VSSU5HX0FDVE9SIjoiR3JhdmVsYXciLCJHSVRIVUJfV09SS0ZMT1ciOiJjb25mb3JtYW5jZS1hY3Rpb25zIiwiR0lUSFVCX1dPUktGTE9XX1JFRiI6IkdyYXZlbGF3L0Vhc3lDSS8uZ2l0aHViL3dvcmtmbG93cy9jb25mb3JtYW5jZS1hY3Rpb25zLnltbEByZWZzL2hlYWRzL21haW4iLCJHSVRIVUJfV09SS0ZMT1dfU0hBIjoiODcxM2E1Y2I4YWY0MjhiNmUzMGE2ZGMyNDljNzUxOTFjYzNlOGI3NyIsIkdJVEhVQl9XT1JLU1BBQ0UiOiIvaG9tZS9ydW5uZXIvd29yay9FYXN5Q0kvRWFzeUNJIiwiUlVOTkVSX0FSQ0giOiJYNjQiLCJSVU5ORVJfRU5WSVJPTk1FTlQiOiJnaXRodWItaG9zdGVkIiwiUlVOTkVSX05BTUUiOiJHaXRIdWIgQWN0aW9ucyAxMDAwMDA4NjY2IiwiUlVOTkVSX09TIjoiTGludXgiLCJSVU5ORVJfVEVNUCI6Ii9ob21lL3J1bm5lci93b3JrL190ZW1wIiwiUlVOTkVSX1RPT0xfQ0FDSEUiOiIvb3B0L2hvc3RlZHRvb2xjYWNoZSIsIlJVTk5FUl9UUkFDS0lOR19JRCI6ImdpdGh1Yl80ODJlZTQ1Yy0yNDk1LTRjYmItOTQyYi0yODc0MjhlNzJiZWEiLCJSVU5ORVJfV09SS1NQQUNFIjoiL2hvbWUvcnVubmVyL3dvcmsvRWFzeUNJIiwiQ0kiOiJ0cnVlIn0sIm5hbWVzX29ubHkiOlsiQUNUSU9OU19PUkNIRVNUUkFUSU9OX0lEIiwiQUNUSU9OU19SVU5ORVJfQUNUSU9OX0FSQ0hJVkVfQ0FDSEUiLCJBQ1RJT05TX1JVTk5FUl9SRVRVUk5fSk9CX1JFU1VMVF9GT1JfSE9TVEVEIl19
+##[end-action id=generated.first;outcome=success;conclusion=success;duration_ms=51]
+##[error]/home/runner/work/EasyCI/EasyCI/./tests/conformance/actions/composite-noshell/action.yml (Line: 6, Col: 7): Required property is missing: shell
+##[error]GitHub.DistributedTask.ObjectTemplating.TemplateValidationException: The template is not valid. /home/runner/work/EasyCI/EasyCI/./tests/conformance/actions/composite-noshell/action.yml (Line: 6, Col: 7): Required property is missing: shell
+   at GitHub.DistributedTask.ObjectTemplating.TemplateValidationErrors.Check()
+   at GitHub.Runner.Worker.ActionManifestManagerLegacy.ConvertRuns(IExecutionContext executionContext, TemplateContext templateContext, TemplateToken inputsToken, String fileRelativePath, MappingToken outputs)
+   at GitHub.Runner.Worker.ActionManifestManagerLegacy.Load(IExecutionContext executionContext, String manifestFile)
+##[error]Failed to load /home/runner/work/EasyCI/EasyCI/./tests/conformance/actions/composite-noshell/action.yml
+##[group]Run node tests/conformance/observe.js composite-after
+[36;1mnode tests/conformance/observe.js composite-after[0m
+shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+env:
+  CONF_STEPS: {
+  "local": {
+    "outputs": {
+      "result": "hello-done"
+    },
+    "outcome": "success",
+    "conclusion": "success"
+  },
+  "self": {
+    "outputs": {
+      "result": "hi-done"
+    },
+    "outcome": "success",
+    "conclusion": "success"
+  },
+  "remote": {
+    "outputs": {
+      "result": "hello-done"
+    },
+    "outcome": "success",
+    "conclusion": "success"
+  },
+  "generated": {
+    "outputs": {
+      "result": "hello-done"
+    },
+    "outcome": "success",
+    "conclusion": "success"
+  },
+  "noshell": {
+    "outputs": {},
+    "outcome": "failure",
+    "conclusion": "success"
+  }
+}
+##[endgroup]
+EASYCI-CONFORMANCE-OBSERVATION composite-after eyJuYW1lIjoiY29tcG9zaXRlLWFmdGVyIiwicGxhdGZvcm0iOiJsaW51eCIsIm5vZGUiOiJ2MjIuMjMuNSIsImN3ZCI6Ii9ob21lL3J1bm5lci93b3JrL0Vhc3lDSS9FYXN5Q0kiLCJwYXRoIjpbIi9zbmFwL2JpbiIsIi9ob21lL3J1bm5lci8ubG9jYWwvYmluIiwiL29wdC9waXB4X2JpbiIsIi9ob21lL3J1bm5lci8uY2FyZ28vYmluIiwiL2hvbWUvcnVubmVyLy5jb25maWcvY29tcG9zZXIvdmVuZG9yL2JpbiIsIi91c3IvbG9jYWwvLmdoY3VwL2JpbiIsIi9ob21lL3J1bm5lci8uZG90bmV0L3Rvb2xzIiwiL3Vzci9sb2NhbC9zYmluIiwiL3Vzci9sb2NhbC9iaW4iLCIvdXNyL3NiaW4iLCIvdXNyL2JpbiIsIi9zYmluIiwiL2JpbiIsIi91c3IvZ2FtZXMiLCIvdXNyL2xvY2FsL2dhbWVzIiwiL3NuYXAvYmluIl0sImVudiI6eyJDT05GX1NURVBTIjoie1xuICBcImxvY2FsXCI6IHtcbiAgICBcIm91dHB1dHNcIjoge1xuICAgICAgXCJyZXN1bHRcIjogXCJoZWxsby1kb25lXCJcbiAgICB9LFxuICAgIFwib3V0Y29tZVwiOiBcInN1Y2Nlc3NcIixcbiAgICBcImNvbmNsdXNpb25cIjogXCJzdWNjZXNzXCJcbiAgfSxcbiAgXCJzZWxmXCI6IHtcbiAgICBcIm91dHB1dHNcIjoge1xuICAgICAgXCJyZXN1bHRcIjogXCJoaS1kb25lXCJcbiAgICB9LFxuICAgIFwib3V0Y29tZVwiOiBcInN1Y2Nlc3NcIixcbiAgICBcImNvbmNsdXNpb25cIjogXCJzdWNjZXNzXCJcbiAgfSxcbiAgXCJyZW1vdGVcIjoge1xuICAgIFwib3V0cHV0c1wiOiB7XG4gICAgICBcInJlc3VsdFwiOiBcImhlbGxvLWRvbmVcIlxuICAgIH0sXG4gICAgXCJvdXRjb21lXCI6IFwic3VjY2Vzc1wiLFxuICAgIFwiY29uY2x1c2lvblwiOiBcInN1Y2Nlc3NcIlxuICB9LFxuICBcImdlbmVyYXRlZFwiOiB7XG4gICAgXCJvdXRwdXRzXCI6IHtcbiAgICAgIFwicmVzdWx0XCI6IFwiaGVsbG8tZG9uZVwiXG4gICAgfSxcbiAgICBcIm91dGNvbWVcIjogXCJzdWNjZXNzXCIsXG4gICAgXCJjb25jbHVzaW9uXCI6IFwic3VjY2Vzc1wiXG4gIH0sXG4gIFwibm9zaGVsbFwiOiB7XG4gICAgXCJvdXRwdXRzXCI6IHt9LFxuICAgIFwib3V0Y29tZVwiOiBcImZhaWx1cmVcIixcbiAgICBcImNvbmNsdXNpb25cIjogXCJzdWNjZXNzXCJcbiAgfVxufSIsIkdJVEhVQl9BQ1RJT04iOiJfX3J1bl8zIiwiR0lUSFVCX0FDVElPTlMiOiJ0cnVlIiwiR0lUSFVCX0FDVElPTl9SRUYiOiIiLCJHSVRIVUJfQUNUSU9OX1JFUE9TSVRPUlkiOiIiLCJHSVRIVUJfQUNUT1IiOiJHcmF2ZWxhdyIsIkdJVEhVQl9BQ1RPUl9JRCI6IjYzNDQwOTMyIiwiR0lUSFVCX0FQSV9VUkwiOiJodHRwczovL2FwaS5naXRodWIuY29tIiwiR0lUSFVCX0FSVElGQUNUUyI6Ii9ob21lL3J1bm5lci93b3JrL190ZW1wL19ydW5uZXJfZmlsZV9jb21tYW5kcy9hcnRpZmFjdHNfMGVjM2E0YTQtNWQzMi00ZDE1LTkyODYtODA1ZWY0MTNiY2ZjIiwiR0lUSFVCX0FSVElGQUNUU19MSVNUIjoiL2hvbWUvcnVubmVyL3dvcmsvX3RlbXAvX3J1bm5lcl9maWxlX2NvbW1hbmRzL2FydGlmYWN0c19saXN0XzBlYzNhNGE0LTVkMzItNGQxNS05Mjg2LTgwNWVmNDEzYmNmYyIsIkdJVEhVQl9CQVNFX1JFRiI6IiIsIkdJVEhVQl9FTlYiOiIvaG9tZS9ydW5uZXIvd29yay9fdGVtcC9fcnVubmVyX2ZpbGVfY29tbWFuZHMvc2V0X2Vudl8wZWMzYTRhNC01ZDMyLTRkMTUtOTI4Ni04MDVlZjQxM2JjZmMiLCJHSVRIVUJfRVZFTlRfTkFNRSI6IndvcmtmbG93X2Rpc3BhdGNoIiwiR0lUSFVCX0VWRU5UX1BBVEgiOiIvaG9tZS9ydW5uZXIvd29yay9fdGVtcC9fZ2l0aHViX3dvcmtmbG93L2V2ZW50Lmpzb24iLCJHSVRIVUJfR1JBUEhRTF9VUkwiOiJodHRwczovL2FwaS5naXRodWIuY29tL2dyYXBocWwiLCJHSVRIVUJfSEVBRF9SRUYiOiIiLCJHSVRIVUJfSk9CIjoiY29tcG9zaXRlIiwiR0lUSFVCX09VVFBVVCI6Ii9ob21lL3J1bm5lci93b3JrL190ZW1wL19ydW5uZXJfZmlsZV9jb21tYW5kcy9zZXRfb3V0cHV0XzBlYzNhNGE0LTVkMzItNGQxNS05Mjg2LTgwNWVmNDEzYmNmYyIsIkdJVEhVQl9QQVRIIjoiL2hvbWUvcnVubmVyL3dvcmsvX3RlbXAvX3J1bm5lcl9maWxlX2NvbW1hbmRzL2FkZF9wYXRoXzBlYzNhNGE0LTVkMzItNGQxNS05Mjg2LTgwNWVmNDEzYmNmYyIsIkdJVEhVQl9SRUYiOiJyZWZzL2hlYWRzL21haW4iLCJHSVRIVUJfUkVGX05BTUUiOiJtYWluIiwiR0lUSFVCX1JFRl9QUk9URUNURUQiOiJmYWxzZSIsIkdJVEhVQl9SRUZfVFlQRSI6ImJyYW5jaCIsIkdJVEhVQl9SRVBPU0lUT1JZIjoiR3JhdmVsYXcvRWFzeUNJIiwiR0lUSFVCX1JFUE9TSVRPUllfSUQiOiIxNDAxMTY5Nzk0IiwiR0lUSFVCX1JFUE9TSVRPUllfT1dORVIiOiJHcmF2ZWxhdyIsIkdJVEhVQl9SRVBPU0lUT1JZX09XTkVSX0lEIjoiNjM0NDA5MzIiLCJHSVRIVUJfUkVURU5USU9OX0RBWVMiOiI5MCIsIkdJVEhVQl9SVU5fQVRURU1QVCI6IjEiLCJHSVRIVUJfUlVOX0lEIjoiNDc1NDg3NDExOTciLCJHSVRIVUJfUlVOX05VTUJFUiI6IjEiLCJHSVRIVUJfU0VSVkVSX1VSTCI6Imh0dHBzOi8vZ2l0aHViLmNvbSIsIkdJVEhVQl9TSEEiOiI4NzEzYTVjYjhhZjQyOGI2ZTMwYTZkYzI0OWM3NTE5MWNjM2U4Yjc3IiwiR0lUSFVCX1NUQVRFIjoiL2hvbWUvcnVubmVyL3dvcmsvX3RlbXAvX3J1bm5lcl9maWxlX2NvbW1hbmRzL3NhdmVfc3RhdGVfMGVjM2E0YTQtNWQzMi00ZDE1LTkyODYtODA1ZWY0MTNiY2ZjIiwiR0lUSFVCX1NURVBfU1VNTUFSWSI6Ii9ob21lL3J1bm5lci93b3JrL190ZW1wL19ydW5uZXJfZmlsZV9jb21tYW5kcy9zdGVwX3N1bW1hcnlfMGVjM2E0YTQtNWQzMi00ZDE1LTkyODYtODA1ZWY0MTNiY2ZjIiwiR0lUSFVCX1RSSUdHRVJJTkdfQUNUT1IiOiJHcmF2ZWxhdyIsIkdJVEhVQl9XT1JLRkxPVyI6ImNvbmZvcm1hbmNlLWFjdGlvbnMiLCJHSVRIVUJfV09SS0ZMT1dfUkVGIjoiR3JhdmVsYXcvRWFzeUNJLy5naXRodWIvd29ya2Zsb3dzL2NvbmZvcm1hbmNlLWFjdGlvbnMueW1sQHJlZnMvaGVhZHMvbWFpbiIsIkdJVEhVQl9XT1JLRkxPV19TSEEiOiI4NzEzYTVjYjhhZjQyOGI2ZTMwYTZkYzI0OWM3NTE5MWNjM2U4Yjc3IiwiR0lUSFVCX1dPUktTUEFDRSI6Ii9ob21lL3J1bm5lci93b3JrL0Vhc3lDSS9FYXN5Q0kiLCJSVU5ORVJfQVJDSCI6Ilg2NCIsIlJVTk5FUl9FTlZJUk9OTUVOVCI6ImdpdGh1Yi1ob3N0ZWQiLCJSVU5ORVJfTkFNRSI6IkdpdEh1YiBBY3Rpb25zIDEwMDAwMDg2NjYiLCJSVU5ORVJfT1MiOiJMaW51eCIsIlJVTk5FUl9URU1QIjoiL2hvbWUvcnVubmVyL3dvcmsvX3RlbXAiLCJSVU5ORVJfVE9PTF9DQUNIRSI6Ii9vcHQvaG9zdGVkdG9vbGNhY2hlIiwiUlVOTkVSX1RSQUNLSU5HX0lEIjoiZ2l0aHViXzQ4MmVlNDVjLTI0OTUtNGNiYi05NDJiLTI4NzQyOGU3MmJlYSIsIlJVTk5FUl9XT1JLU1BBQ0UiOiIvaG9tZS9ydW5uZXIvd29yay9FYXN5Q0kiLCJDSSI6InRydWUifSwibmFtZXNfb25seSI6WyJBQ1RJT05TX09SQ0hFU1RSQVRJT05fSUQiLCJBQ1RJT05TX1JVTk5FUl9BQ1RJT05fQVJDSElWRV9DQUNIRSIsIkFDVElPTlNfUlVOTkVSX1JFVFVSTl9KT0JfUkVTVUxUX0ZPUl9IT1NURUQiXX0=
+##[group]Run actions/upload-artifact@v7
+with:
+  name: observations-composite-ubuntu-24.04
+  path: /home/runner/work/_temp/observations
+  if-no-files-found: warn
+  compression-level: 6
+  overwrite: false
+  include-hidden-files: false
+  archive: true
+##[endgroup]
+With the provided path, there will be 5 files uploaded
+Artifact name is valid!
+Root directory input is valid!
+Uploading artifact: observations-composite-ubuntu-24.04.zip
+Beginning upload of artifact content to blob storage
+Uploaded bytes 6114
+Finished uploading artifact content to blob storage!
+SHA256 digest of uploaded artifact is a5d0b944ca22734b510fcf6b46e2dad46eda8e9881e40bf05e6d273a7b39ed7a
+Finalizing artifact upload
+Artifact observations-composite-ubuntu-24.04 successfully finalized. Artifact ID 15944373618
+Artifact observations-composite-ubuntu-24.04 has been successfully uploaded! Final size is 6114 bytes. Artifact ID is 15944373618
+Artifact download URL: https://github.com/Gravelaw/EasyCI/actions/runs/47548741197/artifacts/15944373618
+Post job cleanup.
+[command]/usr/bin/git version
+git version 2.56.1
+Temporarily overriding HOME='/home/runner/work/_temp/77b39ac5-a443-490b-bf31-88c42703830a' before making global git config changes
+Adding repository directory to the temporary git global config as a safe directory
+[command]/usr/bin/git config --global --add safe.directory /home/runner/work/EasyCI/EasyCI
+Removing SSH command configuration
+[command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+[command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+Removing HTTP extra header
+[command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+[command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+Removing includeIf entries pointing to credentials config files
+[command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+includeif.gitdir:/home/runner/work/EasyCI/EasyCI/.git.path
+includeif.gitdir:/home/runner/work/EasyCI/EasyCI/.git/worktrees/*.path
+includeif.gitdir:/github/workspace/.git.path
+includeif.gitdir:/github/workspace/.git/worktrees/*.path
+[command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/EasyCI/EasyCI/.git.path
+/home/runner/work/_temp/git-credentials-3583392e-92b2-4fd4-86a5-80e8fcd83f35.config
+[command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/EasyCI/EasyCI/.git.path \/home\/runner\/work\/_temp\/git\-credentials\-3583392e\-92b2\-4fd4\-86a5\-80e8fcd83f35\.config
+[command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/EasyCI/EasyCI/.git/worktrees/*.path
+/home/runner/work/_temp/git-credentials-3583392e-92b2-4fd4-86a5-80e8fcd83f35.config
+[command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/EasyCI/EasyCI/.git/worktrees/*.path \/home\/runner\/work\/_temp\/git\-credentials\-3583392e\-92b2\-4fd4\-86a5\-80e8fcd83f35\.config
+[command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git.path
+/github/runner_temp/git-credentials-3583392e-92b2-4fd4-86a5-80e8fcd83f35.config
+[command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git.path \/github\/runner_temp\/git\-credentials\-3583392e\-92b2\-4fd4\-86a5\-80e8fcd83f35\.config
+[command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git/worktrees/*.path
+/github/runner_temp/git-credentials-3583392e-92b2-4fd4-86a5-80e8fcd83f35.config
+[command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git/worktrees/*.path \/github\/runner_temp\/git\-credentials\-3583392e\-92b2\-4fd4\-86a5\-80e8fcd83f35\.config
+[command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+Removing credentials config '/home/runner/work/_temp/git-credentials-3583392e-92b2-4fd4-86a5-80e8fcd83f35.config'
+Cleaning up orphan processes

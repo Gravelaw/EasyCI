@@ -1,0 +1,9 @@
+{
+  "self": {
+    "outputs": {
+      "result": "hello-done"
+    },
+    "outcome": "success",
+    "conclusion": "success"
+  }
+}

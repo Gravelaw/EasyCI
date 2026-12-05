@@ -1,0 +1,62 @@
+{
+ "name": "protocol (windows-2025)",
+ "conclusion": "success",
+ "steps": [
+  {
+   "name": "Set up job",
+   "conclusion": "success"
+  },
+  {
+   "name": "Run actions/checkout@v7",
+   "conclusion": "success"
+  },
+  {
+   "name": "Environment at the start (RT-ENV-1)",
+   "conclusion": "success"
+  },
+  {
+   "name": "Outputs and environment through files (RT-FILE-1, RT-FILE-2)",
+   "conclusion": "success"
+  },
+  {
+   "name": "A refused variable through GITHUB_ENV (RT-FILE-5)",
+   "conclusion": "success"
+  },
+  {
+   "name": "PATH additions (RT-FILE-3)",
+   "conclusion": "success"
+  },
+  {
+   "name": "Step summary (RT-FILE-6)",
+   "conclusion": "success"
+  },
+  {
+   "name": "Workflow commands (RT-CMD-1, RT-MASK-1)",
+   "conclusion": "success"
+  },
+  {
+   "name": "Deprecated commands (RT-CMD-1)",
+   "conclusion": "success"
+  },
+  {
+   "name": "Environment and step results after the protocol steps",
+   "conclusion": "success"
+  },
+  {
+   "name": "Collect observations",
+   "conclusion": "success"
+  },
+  {
+   "name": "Run actions/upload-artifact@v7",
+   "conclusion": "success"
+  },
+  {
+   "name": "Post Run actions/checkout@v7",
+   "conclusion": "success"
+  },
+  {
+   "name": "Complete job",
+   "conclusion": "success"
+  }
+ ]
+}

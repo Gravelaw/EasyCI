@@ -1,0 +1,66 @@
+{
+ "name": "javascript (windows-2025)",
+ "conclusion": "success",
+ "steps": [
+  {
+   "name": "Set up job",
+   "conclusion": "success"
+  },
+  {
+   "name": "Pre Remote JavaScript action, first use (RT-RES-1, RT-NODE-3)",
+   "conclusion": "success"
+  },
+  {
+   "name": "Pre Remote JavaScript action, second use, with an undeclared input (RT-IN-3)",
+   "conclusion": "success"
+  },
+  {
+   "name": "Run actions/checkout@v7",
+   "conclusion": "success"
+  },
+  {
+   "name": "Remote JavaScript action, first use (RT-RES-1, RT-NODE-3)",
+   "conclusion": "success"
+  },
+  {
+   "name": "Remote JavaScript action, second use, with an undeclared input (RT-IN-3)",
+   "conclusion": "success"
+  },
+  {
+   "name": "Local JavaScript action, whose pre must not run (RT-RES-2, RT-NODE-3)",
+   "conclusion": "success"
+  },
+  {
+   "name": "Retired Node version (RT-NODE-2)",
+   "conclusion": "success"
+  },
+  {
+   "name": "Outputs and outcomes of the action steps",
+   "conclusion": "success"
+  },
+  {
+   "name": "Run actions/upload-artifact@v7",
+   "conclusion": "success"
+  },
+  {
+   "name": "Post Local JavaScript action, whose pre must not run (RT-RES-2, RT-NODE-3)",
+   "conclusion": "success"
+  },
+  {
+   "name": "Post Run actions/checkout@v7",
+   "conclusion": "success"
+  },
+  {
+   "name": "Post Remote JavaScript action, second use, with an undeclared input (RT-IN-3)",
+   "conclusion": "success"
+  },
+  {
+   "name": "Post Remote JavaScript action, first use (RT-RES-1, RT-NODE-3)",
+   "conclusion": "success"
+  },
+  {
+   "name": "Complete job",
+   "conclusion": "success"
+  }
+ ]
+}

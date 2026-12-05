@@ -1,0 +1,89 @@
+Current runner version: '2.338.2'
+##[group]Runner Image Provisioner
+Hosted Compute Agent
+Version: 20261111.635
+Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+Build Date: 2026-11-11T01:49:01Z
+Worker ID: {e84c7bb4-cfa9-44f8-9714-16a70aefcafd}
+Region: us-east-1
+Cloud: AWS
+##[endgroup]
+##[group]Operating System
+Ubuntu
+24.04.5
+LTS
+##[endgroup]
+##[group]Runner Image
+Image: ubuntu-24.04
+Version: 20261129.29.1
+Included Software: https://github.com/actions/runner-images/blob/ubuntu24/20261129.29/images/ubuntu/Ubuntu2404-Readme.md
+Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu24%2F20261129.29
+##[endgroup]
+##[group]GITHUB_TOKEN Permissions
+Contents: read
+Metadata: read
+##[endgroup]
+Secret source: Actions
+Cache mode: write
+Prepare workflow directory
+Prepare all required actions
+Getting action download info
+Download action repository 'Gravelaw/EasyCI@8713a5cb8af428b6e30a6dc249c75191cc3e8b77' (SHA:8713a5cb8af428b6e30a6dc249c75191cc3e8b77)
+Download action repository 'actions/upload-artifact@v7' (SHA:cf430e030ddbb5b0abf93d22962f4752f3646cd9)
+Complete job name: self-without-checkout
+##[group]Run Gravelaw/EasyCI/tests/conformance/actions/composite-probe@8713a5cb8af428b6e30a6dc249c75191cc3e8b77
+with:
+  label: self-no-checkout
+  greeting: hello
+##[endgroup]
+##[start-action display=Run export CONF_MARKER="$(cat "$GITHUB_ACTION_PATH/marker.txt" 2>&1)";id=self.first]
+##[group]Run export CONF_MARKER="$(cat "$GITHUB_ACTION_PATH/marker.txt" 2>&1)"
+[36;1mexport CONF_MARKER="$(cat "$GITHUB_ACTION_PATH/marker.txt" 2>&1)"[0m
+[36;1mnode "$GITHUB_ACTION_PATH/observe.js" "comp-self-no-checkout"[0m
+[36;1mecho "comp-out=hello-done" >> "$GITHUB_OUTPUT"[0m
+shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+env:
+  CONF_GREETING: hello
+  CONF_LABEL: self-no-checkout
+  CONF_ACTION_PATH: /home/runner/work/_actions/Gravelaw/EasyCI/8713a5cb8af428b6e30a6dc249c75191cc3e8b77/tests/conformance/actions/composite-probe
+##[endgroup]
+EASYCI-CONFORMANCE-OBSERVATION comp-self-no-checkout eyJuYW1lIjoiY29tcC1zZWxmLW5vLWNoZWNrb3V0IiwicGxhdGZvcm0iOiJsaW51eCIsIm5vZGUiOiJ2MjIuMjMuNSIsImN3ZCI6Ii9ob21lL3J1bm5lci93b3JrL0Vhc3lDSS9FYXN5Q0kiLCJwYXRoIjpbIi9zbmFwL2JpbiIsIi9ob21lL3J1bm5lci8ubG9jYWwvYmluIiwiL29wdC9waXB4X2JpbiIsIi9ob21lL3J1bm5lci8uY2FyZ28vYmluIiwiL2hvbWUvcnVubmVyLy5jb25maWcvY29tcG9zZXIvdmVuZG9yL2JpbiIsIi91c3IvbG9jYWwvLmdoY3VwL2JpbiIsIi9ob21lL3J1bm5lci8uZG90bmV0L3Rvb2xzIiwiL3Vzci9sb2NhbC9zYmluIiwiL3Vzci9sb2NhbC9iaW4iLCIvdXNyL3NiaW4iLCIvdXNyL2JpbiIsIi9zYmluIiwiL2JpbiIsIi91c3IvZ2FtZXMiLCIvdXNyL2xvY2FsL2dhbWVzIiwiL3NuYXAvYmluIl0sImVudiI6eyJDT05GX0FDVElPTl9QQVRIIjoiL2hvbWUvcnVubmVyL3dvcmsvX2FjdGlvbnMvR3JhdmVsYXcvRWFzeUNJLzg3MTNhNWNiOGFmNDI4YjZlMzBhNmRjMjQ5Yzc1MTkxY2MzZThiNzcvdGVzdHMvY29uZm9ybWFuY2UvYWN0aW9ucy9jb21wb3NpdGUtcHJvYmUiLCJDT05GX0dSRUVUSU5HIjoiaGVsbG8iLCJDT05GX0xBQkVMIjoic2VsZi1uby1jaGVja291dCIsIkNPTkZfTUFSS0VSIjoiY29tbWl0dGVkIiwiR0lUSFVCX0FDVElPTiI6InNlbGYiLCJHSVRIVUJfQUNUSU9OUyI6InRydWUiLCJHSVRIVUJfQUNUSU9OX1BBVEgiOiIvaG9tZS9ydW5uZXIvd29yay9fYWN0aW9ucy9HcmF2ZWxhdy9FYXN5Q0kvODcxM2E1Y2I4YWY0MjhiNmUzMGE2ZGMyNDljNzUxOTFjYzNlOGI3Ny90ZXN0cy9jb25mb3JtYW5jZS9hY3Rpb25zL2NvbXBvc2l0ZS1wcm9iZSIsIkdJVEhVQl9BQ1RJT05fUkVGIjoiIiwiR0lUSFVCX0FDVElPTl9SRVBPU0lUT1JZIjoiIiwiR0lUSFVCX0FDVE9SIjoiR3JhdmVsYXciLCJHSVRIVUJfQUNUT1JfSUQiOiI2MzQ0MDkzMiIsIkdJVEhVQl9BUElfVVJMIjoiaHR0cHM6Ly9hcGkuZ2l0aHViLmNvbSIsIkdJVEhVQl9BUlRJRkFDVFMiOiIvaG9tZS9ydW5uZXIvd29yay9fdGVtcC9fcnVubmVyX2ZpbGVfY29tbWFuZHMvYXJ0aWZhY3RzXzE1Y2UyZTkyLTFhOTUtNGQ5NS1iNjc1LTNlNGViYmY1MDUxMSIsIkdJVEhVQl9BUlRJRkFDVFNfTElTVCI6Ii9ob21lL3J1bm5lci93b3JrL190ZW1wL19ydW5uZXJfZmlsZV9jb21tYW5kcy9hcnRpZmFjdHNfbGlzdF8xNWNlMmU5Mi0xYTk1LTRkOTUtYjY3NS0zZTRlYmJmNTA1MTEiLCJHSVRIVUJfQkFTRV9SRUYiOiIiLCJHSVRIVUJfRU5WIjoiL2hvbWUvcnVubmVyL3dvcmsvX3RlbXAvX3J1bm5lcl9maWxlX2NvbW1hbmRzL3NldF9lbnZfMTVjZTJlOTItMWE5NS00ZDk1LWI2NzUtM2U0ZWJiZjUwNTExIiwiR0lUSFVCX0VWRU5UX05BTUUiOiJ3b3JrZmxvd19kaXNwYXRjaCIsIkdJVEhVQl9FVkVOVF9QQVRIIjoiL2hvbWUvcnVubmVyL3dvcmsvX3RlbXAvX2dpdGh1Yl93b3JrZmxvdy9ldmVudC5qc29uIiwiR0lUSFVCX0dSQVBIUUxfVVJMIjoiaHR0cHM6Ly9hcGkuZ2l0aHViLmNvbS9ncmFwaHFsIiwiR0lUSFVCX0hFQURfUkVGIjoiIiwiR0lUSFVCX0pPQiI6InNlbGYtd2l0aG91dC1jaGVja291dCIsIkdJVEhVQl9PVVRQVVQiOiIvaG9tZS9ydW5uZXIvd29yay9fdGVtcC9fcnVubmVyX2ZpbGVfY29tbWFuZHMvc2V0X291dHB1dF8xNWNlMmU5Mi0xYTk1LTRkOTUtYjY3NS0zZTRlYmJmNTA1MTEiLCJHSVRIVUJfUEFUSCI6Ii9ob21lL3J1bm5lci93b3JrL190ZW1wL19ydW5uZXJfZmlsZV9jb21tYW5kcy9hZGRfcGF0aF8xNWNlMmU5Mi0xYTk1LTRkOTUtYjY3NS0zZTRlYmJmNTA1MTEiLCJHSVRIVUJfUkVGIjoicmVmcy9oZWFkcy9tYWluIiwiR0lUSFVCX1JFRl9OQU1FIjoibWFpbiIsIkdJVEhVQl9SRUZfUFJPVEVDVEVEIjoiZmFsc2UiLCJHSVRIVUJfUkVGX1RZUEUiOiJicmFuY2giLCJHSVRIVUJfUkVQT1NJVE9SWSI6IkdyYXZlbGF3L0Vhc3lDSSIsIkdJVEhVQl9SRVBPU0lUT1JZX0lEIjoiMTQwMTE2OTc5NCIsIkdJVEhVQl9SRVBPU0lUT1JZX09XTkVSIjoiR3JhdmVsYXciLCJHSVRIVUJfUkVQT1NJVE9SWV9PV05FUl9JRCI6IjYzNDQwOTMyIiwiR0lUSFVCX1JFVEVOVElPTl9EQVlTIjoiOTAiLCJHSVRIVUJfUlVOX0FUVEVNUFQiOiIxIiwiR0lUSFVCX1JVTl9JRCI6IjQ3NTQ4NzQxMTk3IiwiR0lUSFVCX1JVTl9OVU1CRVIiOiIxIiwiR0lUSFVCX1NFUlZFUl9VUkwiOiJodHRwczovL2dpdGh1Yi5jb20iLCJHSVRIVUJfU0hBIjoiODcxM2E1Y2I4YWY0MjhiNmUzMGE2ZGMyNDljNzUxOTFjYzNlOGI3NyIsIkdJVEhVQl9TVEFURSI6Ii9ob21lL3J1bm5lci93b3JrL190ZW1wL19ydW5uZXJfZmlsZV9jb21tYW5kcy9zYXZlX3N0YXRlXzE1Y2UyZTkyLTFhOTUtNGQ5NS1iNjc1LTNlNGViYmY1MDUxMSIsIkdJVEhVQl9TVEVQX1NVTU1BUlkiOiIvaG9tZS9ydW5uZXIvd29yay9fdGVtcC9fcnVubmVyX2ZpbGVfY29tbWFuZHMvc3RlcF9zdW1tYXJ5XzE1Y2UyZTkyLTFhOTUtNGQ5NS1iNjc1LTNlNGViYmY1MDUxMSIsIkdJVEhVQl9UUklHR0VSSU5HX0FDVE9SIjoiR3JhdmVsYXciLCJHSVRIVUJfV09SS0ZMT1ciOiJjb25mb3JtYW5jZS1hY3Rpb25zIiwiR0lUSFVCX1dPUktGTE9XX1JFRiI6IkdyYXZlbGF3L0Vhc3lDSS8uZ2l0aHViL3dvcmtmbG93cy9jb25mb3JtYW5jZS1hY3Rpb25zLnltbEByZWZzL2hlYWRzL21haW4iLCJHSVRIVUJfV09SS0ZMT1dfU0hBIjoiODcxM2E1Y2I4YWY0MjhiNmUzMGE2ZGMyNDljNzUxOTFjYzNlOGI3NyIsIkdJVEhVQl9XT1JLU1BBQ0UiOiIvaG9tZS9ydW5uZXIvd29yay9FYXN5Q0kvRWFzeUNJIiwiUlVOTkVSX0FSQ0giOiJYNjQiLCJSVU5ORVJfRU5WSVJPTk1FTlQiOiJnaXRodWItaG9zdGVkIiwiUlVOTkVSX05BTUUiOiJHaXRIdWIgQWN0aW9ucyAxMDAwMDA4NjcwIiwiUlVOTkVSX09TIjoiTGludXgiLCJSVU5ORVJfVEVNUCI6Ii9ob21lL3J1bm5lci93b3JrL190ZW1wIiwiUlVOTkVSX1RPT0xfQ0FDSEUiOiIvb3B0L2hvc3RlZHRvb2xjYWNoZSIsIlJVTk5FUl9UUkFDS0lOR19JRCI6ImdpdGh1Yl8xODkxY2RlMC1iOTM5LTQ1MzItOGIyZS1kN2JlMDQwMTY2ODciLCJSVU5ORVJfV09SS1NQQUNFIjoiL2hvbWUvcnVubmVyL3dvcmsvRWFzeUNJIiwiQ0kiOiJ0cnVlIn0sIm5hbWVzX29ubHkiOlsiQUNUSU9OU19PUkNIRVNUUkFUSU9OX0lEIiwiQUNUSU9OU19SVU5ORVJfQUNUSU9OX0FSQ0hJVkVfQ0FDSEUiLCJBQ1RJT05TX1JVTk5FUl9SRVRVUk5fSk9CX1JFU1VMVF9GT1JfSE9TVEVEIl19
+##[end-action id=self.first;outcome=success;conclusion=success;duration_ms=4524]
+##[group]Run mkdir -p "$RUNNER_TEMP/observations"
+[36;1mmkdir -p "$RUNNER_TEMP/observations"[0m
+[36;1mprintf '%s\n' "$CONF_STEPS" > "$RUNNER_TEMP/observations/self-without-checkout-steps.json"[0m
+shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+env:
+  CONF_STEPS: {
+  "self": {
+    "outputs": {
+      "result": "hello-done"
+    },
+    "outcome": "success",
+    "conclusion": "success"
+  }
+}
+##[endgroup]
+##[group]Run actions/upload-artifact@v7
+with:
+  name: observations-self-without-checkout
+  path: /home/runner/work/_temp/observations
+  if-no-files-found: warn
+  compression-level: 6
+  overwrite: false
+  include-hidden-files: false
+  archive: true
+##[endgroup]
+With the provided path, there will be 2 files uploaded
+Artifact name is valid!
+Root directory input is valid!
+Uploading artifact: observations-self-without-checkout.zip
+Beginning upload of artifact content to blob storage
+Uploaded bytes 1511
+Finished uploading artifact content to blob storage!
+SHA256 digest of uploaded artifact is 092986e84c3b470aba4e55f187b19a7b85b3bad4776579eca3d042f01f78d2c1
+Finalizing artifact upload
+Artifact observations-self-without-checkout successfully finalized. Artifact ID 15944147969
+Artifact observations-self-without-checkout has been successfully uploaded! Final size is 1511 bytes. Artifact ID is 15944147969
+Artifact download URL: https://github.com/Gravelaw/EasyCI/actions/runs/47548741197/artifacts/15944147969
+Cleaning up orphan processes
