@@ -1,0 +1,128 @@
+# EasyCI conformance: resolving and running actions (docs/spec/RUNTIME.md, sections 5.1, 5.5, 5.6).
+# Started only by hand; it records GitHub's behaviour as the expected answers for EasyCI.
+# The remote uses name this repository at main, so a recording reads the probes as merged.
+name: conformance-actions
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  javascript:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - name: Remote JavaScript action, first use (RT-RES-1, RT-NODE-3)
+        id: remote_a
+        uses: Gravelaw/EasyCI/tests/conformance/actions/js-probe@main
+        with:
+          label: a
+          must-have: given
+      - name: Remote JavaScript action, second use, with an undeclared input (RT-IN-3)
+        id: remote_b
+        uses: Gravelaw/EasyCI/tests/conformance/actions/js-probe@main
+        with:
+          label: b
+          not-declared: surprise
+      - name: Local JavaScript action, whose pre must not run (RT-RES-2, RT-NODE-3)
+        id: local_c
+        uses: ./tests/conformance/actions/js-probe
+        with:
+          label: c
+          must-have: given
+          probe-value: explicit
+      - name: Retired Node version (RT-NODE-2)
+        id: node16
+        continue-on-error: true
+        uses: ./tests/conformance/actions/node16-probe
+      - name: Outputs and outcomes of the action steps
+        env:
+          CONF_STEPS: ${{ toJSON(steps) }}
+        run: node tests/conformance/observe.js javascript-after
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: observations-javascript-${{ matrix.os }}
+          path: ${{ runner.temp }}/observations
+
+  composite:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - name: Change the probe's marker in the workspace only
+        run: echo modified-in-workspace > tests/conformance/actions/composite-probe/marker.txt
+      - name: Local composite action reads the workspace (RT-RES-2, RT-COMP-1, RT-COMP-3)
+        id: local
+        uses: ./tests/conformance/actions/composite-probe
+        with:
+          label: local
+      - name: Same-repository composite action reads the running commit (RT-RES-3)
+        id: self
+        uses: $/tests/conformance/actions/composite-probe
+        with:
+          label: self
+          greeting: hi
+      - name: Remote composite action (RT-RES-1, RT-COMP-1)
+        id: remote
+        uses: Gravelaw/EasyCI/tests/conformance/actions/composite-probe@main
+        with:
+          label: remote
+      - name: Create a local action during the job
+        run: |
+          mkdir -p generated-action
+          cp tests/conformance/actions/composite-probe/action.yml generated-action/action.yml
+          cp tests/conformance/actions/composite-probe/observe.js generated-action/observe.js
+          echo generated > generated-action/marker.txt
+      - name: A local action created by an earlier step (RT-RES-2)
+        id: generated
+        uses: ./generated-action
+        with:
+          label: generated
+      - name: Composite run step without a shell (RT-COMP-2)
+        id: noshell
+        continue-on-error: true
+        uses: ./tests/conformance/actions/composite-noshell
+      - name: Outputs and outcomes of the composite steps
+        env:
+          CONF_STEPS: ${{ toJSON(steps) }}
+        run: node tests/conformance/observe.js composite-after
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: observations-composite-${{ matrix.os }}
+          path: ${{ runner.temp }}/observations
+
+  self-without-checkout:
+    # RT-RES-3: a $/ action needs no checkout. The probe's own observer is all that runs.
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Same-repository composite action with no checkout
+        id: self
+        continue-on-error: true
+        uses: $/tests/conformance/actions/composite-probe
+        with:
+          label: self-no-checkout
+      - name: Outcome
+        shell: bash
+        env:
+          CONF_STEPS: ${{ toJSON(steps) }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/observations"
+          printf '%s\n' "$CONF_STEPS" > "$RUNNER_TEMP/observations/self-without-checkout-steps.json"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: observations-self-without-checkout
+          path: ${{ runner.temp }}/observations
