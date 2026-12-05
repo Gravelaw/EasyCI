@@ -29,7 +29,7 @@ jobs:
           CONF_STEPS: ${{ toJSON(steps) }}
         run: |
           node tests/conformance/observe.js docker-after
-          cp -r .conformance-docker "$RUNNER_TEMP/observations/" || true
+          cp -r .conformance-docker "$RUNNER_TEMP/observations/docker-container" || true
       - uses: actions/upload-artifact@v7
         if: always()
         with:

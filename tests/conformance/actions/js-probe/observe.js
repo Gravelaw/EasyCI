@@ -1,6 +1,9 @@
 // EasyCI conformance observer (docs/spec/RUNTIME.md, section 6).
 // Writes what a step can see as JSON into $RUNNER_TEMP/observations/<name>.json, so a run on
-// GitHub and a run on EasyCI can be compared. Copies of this file live in the test actions that
+// GitHub and a run on EasyCI can be compared. Every observation, and every line of order.txt, is
+// also printed to the log as one marker line (MARKER, the name, base64 JSON), because an action's
+// post hook runs at the end of the job, after the artifact upload; record.py reads them back.
+// Copies of this file live in the test actions that
 // need it; tests/easyci/test_conformance_files.py keeps them identical.
 // usage: node observe.js <name>
 // Extra values: every CONF_* variable is recorded as given (a step can pass JSON through it).
@@ -11,6 +14,11 @@ const path = require('path');
 const VALUE_PREFIXES = ['GITHUB_', 'RUNNER_', 'INPUT_', 'STATE_', 'CONF_'];
 const NAME_ONLY_PREFIXES = ['ACTIONS_'];
 const SECRET_WORDS = ['TOKEN', 'SECRET', 'PASSWORD', 'KEY'];
+const MARKER = 'EASYCI-CONFORMANCE-OBSERVATION';
+
+function toLog(name, value) {
+  console.log(`${MARKER} ${name} ${Buffer.from(JSON.stringify(value)).toString('base64')}`);
+}
 
 function observe(name, extra) {
   const env = {};
@@ -38,6 +46,7 @@ function observe(name, extra) {
   const dir = path.join(process.env.RUNNER_TEMP || '.', 'observations');
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, `${name}.json`), JSON.stringify(record, null, 1) + '\n');
+  toLog(name, record);
   return record;
 }
 
@@ -45,6 +54,7 @@ function appendOrder(line) {
   const dir = path.join(process.env.RUNNER_TEMP || '.', 'observations');
   fs.mkdirSync(dir, { recursive: true });
   fs.appendFileSync(path.join(dir, 'order.txt'), line + '\n');
+  toLog('order', line);
 }
 
 module.exports = { observe, appendOrder };

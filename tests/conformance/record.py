@@ -4,7 +4,8 @@ usage: python tests/conformance/record.py [--repo Gravelaw/EasyCI] [--ref main] 
 
 Starts each conformance workflow with `gh workflow run`, waits for it, and writes into
 tests/conformance/golden/<date>-runner-<version>/<workflow>/<job>/:
-  - the observation artifacts the job uploaded;
+  - the observation artifacts the job uploaded (observations/), and the same observations read
+    back from the log (observations-from-log/), which also hold those of actions' post hooks;
   - log.txt, the job's log with the timestamp at the start of each line removed;
   - annotations.json, the job's annotations (from ::error::, ::warning:: and ::notice::);
   - job.json, the job's name, conclusion and its steps' names and conclusions.
@@ -14,6 +15,7 @@ It needs the `gh` login and only reads from GitHub after starting the workflows.
 folder it prints, after reading it, as the expected answers for EasyCI.
 """
 import argparse
+import base64
 import datetime
 import json
 import os
@@ -30,6 +32,7 @@ WORKFLOWS = ['conformance-protocol.yml', 'conformance-actions.yml', 'conformance
 TIMESTAMP = re.compile(r'^\ufeff?\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d+Z ?')
 RUNNER_VERSION = re.compile(r"Current runner version: '([^']+)'")
 IMAGE_VERSION = re.compile(r'^Version: (\S+)', re.M)
+MARKER = re.compile(r'EASYCI-CONFORMANCE-OBSERVATION (\S+) ([A-Za-z0-9+/=]+)\s*$')
 
 
 def gh(*args, text=True):
@@ -65,6 +68,29 @@ def safe(name):
     return re.sub(r'[^A-Za-z0-9._-]+', '-', name).strip('-')
 
 
+def write_logged_observations(lines, folder):
+    """Write the observations observe.js printed as marker lines. They include those of actions'
+    post hooks, which run after the job's artifact upload. Returns the names written."""
+    observations, order = {}, []
+    for line in lines:
+        m = MARKER.search(line)
+        if not m:
+            continue
+        value = json.loads(base64.b64decode(m.group(2)).decode('utf-8'))
+        if m.group(1) == 'order':
+            order.append(value)
+        else:
+            observations[m.group(1)] = value
+    if observations or order:
+        folder.mkdir(parents=True, exist_ok=True)
+    for name, value in observations.items():
+        (folder / f'{safe(name)}.json').write_text(json.dumps(value, indent=1) + '\n', encoding='utf-8',
+                                                   newline='\n')
+    if order:
+        (folder / 'order.txt').write_text('\n'.join(order) + '\n', encoding='utf-8', newline='\n')
+    return sorted(observations) + (['order'] if order else [])
+
+
 def record(repo, run_id, wf, out):
     wf_dir = out / wf.removesuffix('.yml')
     jobs = json.loads(gh('api', f'repos/{repo}/actions/runs/{run_id}/jobs', '--paginate', '--jq', '.jobs'))
@@ -78,6 +104,7 @@ def record(repo, run_id, wf, out):
             log = gh('api', f'repos/{repo}/actions/jobs/{job["id"]}/logs')
             lines = [TIMESTAMP.sub('', line) for line in log.splitlines()]
             (job_dir / 'log.txt').write_text('\n'.join(lines) + '\n', encoding='utf-8', newline='\n')
+            write_logged_observations(lines, job_dir / 'observations-from-log')
             notes = json.loads(gh('api', f'repos/{repo}/check-runs/{job["id"]}/annotations'))
             for n in notes:
                 n.pop('blob_href', None)
