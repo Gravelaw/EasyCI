@@ -97,7 +97,7 @@ Components (Python modules, names provisional):
 | `actions/node.py` | Run a JavaScript action's `pre`, `main` and `post` with an EasyCI-provided Node |
 | `actions/composite.py` | Expand a composite action's steps with their own `inputs`, `steps` and `env` contexts, and map its outputs back |
 | `actions/docker.py` | Build or pull a Docker action's image and run it through the existing Podman backend |
-| `actions/service.py` | The per-run local runtime service (cache and artifacts) on 127.0.0.1 |
+| `actions/service.py` | The per-run local runtime service (cache and artifacts) on 127.0.0.1, and the backend-local relay that reaches it (RT-SVC-3) |
 
 **The plan stays as complete as it can be.** Remote actions are resolved and their metadata read
 at plan time, so `easyci plan` can say before any run whether every step is supported, and remote
@@ -273,12 +273,25 @@ before its code is merged. A clause marked *Recorded* was checked by the first r
 
 - **RT-SVC-1.** Actions that use GitHub's cache or artifact services through actions/toolkit (in
   the survey, chiefly `Swatinem/rust-cache`, 70 jobs) MUST find a compatible local service:
-  EasyCI starts one per run on 127.0.0.1, reachable from the backend, with a per-run token in
+  EasyCI starts one per run on the Windows host's 127.0.0.1, with a per-run token in
   `ACTIONS_RUNTIME_TOKEN`, and the service URLs in `ACTIONS_CACHE_URL`, `ACTIONS_RUNTIME_URL` and
   `ACTIONS_RESULTS_URL` as the toolkit version in use expects. It stores entries in EasyCI's
   existing cache and artifact stores. *Source: actions/toolkit cache and artifact packages; act and
   runner.server as worked examples. These protocols are internal to GitHub and change, so each
   supported version gets its own conformance test.*
+- **RT-SVC-3.** The service URLs MUST work from inside every backend, whatever its networking. A
+  listener on the Windows loopback is reachable only from the `native` backend: under WSL2's
+  default NAT networking a distro reaches Windows only through the host's address, and Podman
+  jobs sit on a private network as well. So for `wsl` and `podman` jobs EasyCI MUST start a
+  backend-local relay: a small process inside the distro, or in the job's network namespace for
+  container jobs and Docker actions, that listens on that backend's own 127.0.0.1 and carries
+  each connection to the supervisor over the standard input and output of the process the
+  backend launched (`wsl.exe`, `podman exec`). The URLs the job sees name the relay. Nothing
+  listens beyond the Windows loopback, no firewall rule is needed, and it works the same under
+  NAT and mirrored networking. The relay runs on the Node 24 EasyCI already provides per backend
+  (RT-NODE-1), so it needs nothing new in the distro or image. *Source: [WSL networking](https://learn.microsoft.com/windows/wsl/networking);
+  EasyCI's existing backends. Slice R3's exit test runs from a WSL NAT distro and from a Podman
+  container job, not only from `native`.*
 - **RT-SVC-2.** OIDC (`ACTIONS_ID_TOKEN_REQUEST_URL`) is not provided: a token clouds trust can
   only come from GitHub. A step that requests one fails with a clear message, and a job whose
   workflow asks for `permissions: id-token: write` is reported as needing a GitHub-only service.
@@ -393,7 +406,7 @@ place in the order is shown so the whole phase reads as one sequence.
 | R1. Composite actions | Local, `$/` and remote composite actions; the protocol layer (inputs, file commands, workflow commands, masking) used by their steps | RT-RES-2, 3; RT-IN-1-3; RT-ENV-1; RT-FILE-1-6; RT-CMD-1; RT-MASK-1; RT-COMP-1-4 | Composite conformance tests pass; the `$/` and `./` actions of numpy, ruff and junit5 resolve and expand in the plan (their jobs may still wait on other items) |
 | Phase 5 item 3 | Git submodules (numpy runs are refused today without it) | Product specification | numpy `smoke_test` runs end to end |
 | R2. JavaScript actions | Node runner with `pre`/`main`/`post`, state, retired Node versions | RT-NODE-1-4 | JavaScript conformance tests pass; `actions/github-script` and `PyO3/maturin-action` run in real jobs; got still matches GitHub |
-| R3. Runtime services | Local cache and artifact services for toolkit-based actions | RT-SVC-1, 2 | `Swatinem/rust-cache` saves and restores across two runs; artifact round trip |
+| R3. Runtime services | Local cache and artifact services for toolkit-based actions, with the backend-local relay | RT-SVC-1, 2, 3 | `Swatinem/rust-cache` saves and restores across two runs, from `native`, a WSL NAT distro and a Podman job; artifact round trip |
 | Phase 5 items 4-7 | Job-level `continue-on-error`, reusable workflows (including `$/` workflows), container options and contexts, secrets | Product specification | Survey re-run |
 | R4. Docker actions | Dockerfile and `docker://` actions through Podman | RT-RES-4; RT-DOCK-1, 2 | Docker conformance test on the Podman backend |
 
@@ -405,7 +418,7 @@ place in the order is shown so the whole phase reads as one sequence.
 | Python dependencies | None new; PyYAML as today | EasyCI stays a single small install |
 | JavaScript actions | Official Node.js 24 binaries, per backend, managed by `easyci setup` | GitHub runs every JavaScript action on Node 24 today (RT-NODE-1); independent of the project's own Node |
 | Docker actions | The existing Podman backend | Already used for `container:` and `services:`; no Docker Desktop |
-| Runtime services | A small HTTP server in the run's supervisor (standard library), bound to 127.0.0.1 | No extra process to manage; it lives and dies with the run |
+| Runtime services | A small HTTP server in the run's supervisor (standard library), bound to 127.0.0.1, with a backend-local relay for `wsl` and `podman` jobs (RT-SVC-3) | No extra process to manage on Windows; it lives and dies with the run, and the relay reaches it over the backend's own standard input and output, so no port or firewall rule is opened |
 | Action downloads | `git` or GitHub's tarball endpoint through the existing `gh` login, into `%EASYCI_HOME%\actions` | Resolves refs to SHAs; no new credential |
 | Tests | pytest for units; the conformance harness of section 6 | The suite EasyCI already has, plus GitHub recordings as the expected answers |
 
