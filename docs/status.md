@@ -1,11 +1,11 @@
 # EasyCI status: spec vs delivered
 
 The final state at the close of development (November 2026), measured against
-[spec/PRODUCT.md](spec/PRODUCT.md) sections 14 (MVP acceptance) and 16 (roadmap). Evidence names refer
+[spec/PRODUCT.md](spec/PRODUCT.md) sections 17 (delivered scope and acceptance criteria) and 19 (roadmap). Evidence names refer
 to tests under `tests/easyci/` and to real runs on the owner's PC against JuliaFlow
 (Gravelaw/LowcodeMLtoolkit.jl).
 
-## MVP acceptance criteria (section 14)
+## MVP acceptance criteria (section 17)
 
 | # | Criterion | Status | Evidence |
 |---|---|---|---|
@@ -36,7 +36,7 @@ JuliaFlow PRs #65, #64 and #63 ran back to back without anyone watching, and eac
   bump changes `package.json` without the control-doc updates JuliaFlow's rule requires.
 - `846a025`: passed, 80 min.
 
-## Roadmap (section 16)
+## Roadmap (section 19)
 
 | Phase | Item | Status |
 |---|---|---|
@@ -65,7 +65,8 @@ JuliaFlow PRs #65, #64 and #63 ran back to back without anyone watching, and eac
 
 - **No fork PRs and no GitHub secrets.** EasyCI runs your own code on your own PC. `secrets`, `vars`,
   `inputs`, `github.actor` and PR numbers are unsupported in expressions rather than read as empty.
-  `required_env` passes chosen host variables through, masked. `github.token` is empty or your own
+  `required_env` passes chosen host variables through; a value is masked in logs only when its
+  name contains TOKEN, SECRET, PASSWORD or KEY. `github.token` is empty or your own
   `GITHUB_TOKEN` only when `easyci.yml` says so (`github_token: none` or `env`).
 - **Windows host only.** Backends are `native` (Git Bash), `wsl:<distro>` and `podman:<distro>`.
   macOS and Linux hosts are not supported.
