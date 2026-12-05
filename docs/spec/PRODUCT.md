@@ -23,7 +23,8 @@ What changed from draft 2:
   self-hosted runner, and positioning is the owner's first open question.
 - **Roadmap.** The MVP and Phases 1-4 are marked delivered. Phase 5, "Broad compatibility", is new
   and has a measurable exit condition on core CI jobs. PR #17 (any version or SHA pin of mapped
-  actions, case-insensitive functions) is described as delivered.
+  actions, case-insensitive functions) is open; the behaviour it brings is marked "(PR #17)" and
+  applies once it is merged.
 
 Sections 1-13 keep their numbers and the MVP acceptance criteria keep theirs (1-18), so references
 in code and tests stay valid. Draft 2's sections 14 (MVP acceptance) and 16 (roadmap), which
@@ -418,6 +419,9 @@ working folder). There is no second copy of the workflow to keep in sync.
 
 ### 8.2 `uses:` mapping
 
+Entries marked "(PR #17)" describe that pull request, which is open at the time of writing: until
+it is merged, the earlier limits below still apply.
+
 | Action | Versions accepted | EasyCI behaviour |
 |---|---|---|
 | `actions/checkout` | Any tag or commit-SHA pin (PR #17) | Clean clone of the tested commit from the bundle (`path:` honoured). `ref:` must be empty or name the tested commit or ref; `repository:` must be this repository; `submodules` is unsupported. `fetch-depth` is ignored: the bundle holds the commit and its base |
@@ -428,8 +432,8 @@ working folder). There is no second copy of the workflow to keep in sync.
 | `actions/download-artifact` | Any tag or commit-SHA pin (PR #17) | Copies an artifact uploaded earlier in the same run (`name` and `path` only) |
 | anything else | | `unsupported`, naming the action. `skip_steps`, `command:` or `skip: true` are the escape hatches (section 14.5) |
 
-Before PR #17, checkout was accepted only at `v3`-`v5` and cache and artifacts only at `v3`/`v4`.
-Now any non-empty ref of a mapped action is accepted, because EasyCI carries out the action itself
+Without PR #17, checkout is accepted only at `v3`-`v5` and cache and artifacts only at `v3`/`v4`.
+With it, any non-empty ref of a mapped action is accepted, because EasyCI carries out the action itself
 and never downloads it; a mapped action with no version at all is unsupported. Section 14.4 states
 the policy and what still has to follow it.
 
@@ -671,13 +675,14 @@ A job's `backend` in `easyci.yml` always wins over its label.
 
 ### 14.4 Action version policy and what is honestly unsupported
 
-Until PR #17 the mapped actions were accepted only at the major versions EasyCI was written
+Without PR #17 the mapped actions are accepted only at the major versions EasyCI was written
 against: checkout `v3`-`v5`, cache and artifacts `v3`/`v4` (the setup actions already accepted any
 ref). Popular repositories have moved on: they use `checkout@v5`/`v6`, `upload-artifact@v5`-`v7`,
 and many pin every action to a full commit SHA for supply-chain safety. In the survey this policy
 blocked 174 action uses.
 
-**Policy.** Points 1 and 2 are delivered by PR #17; points 3 and 4 are Phase 5.
+**Policy.** Points 1 and 2 come with PR #17 (open; they apply once it is merged); points 3 and 4 are
+Phase 5.
 
 1. Any tag (`v4`, `v4.2.1`, `v7`) or commit-SHA pin of a mapped action is accepted. EasyCI carries
    out the action itself and never downloads it, so the ref does not change what runs. In practice
@@ -699,13 +704,13 @@ blockers):
 
 | Blocker | Jobs | Status |
 |---|---|---|
-| Action version policy (checkout/cache/artifact versions, SHA pins) | 174 uses | Delivered by PR #17 |
+| Action version policy (checkout/cache/artifact versions, SHA pins) | 174 uses | Comes with PR #17 (open) |
 | `dtolnay/rust-toolchain` | 69 | Phase 5: verify like the other setup actions (toolchain name, components, targets) |
 | macOS runners | about 48 | Out of scope (no macOS host) |
 | Job-level `continue-on-error` | 42 | Phase 5. Needs a design first: how a failed but allowed job shows in the overall result, in its GitHub context and to the jobs that `need` it |
 | Reusable workflow calls (`jobs.<id>.uses`) | 40 | Reported as `unsupported_reusable_workflow:<ref>` (PR #17). Phase 5: expand local `./.github/workflows/x.yml` |
 | Third-party runner labels (`depot-*`, `namespace-*`) | several repos | Phase 5: `runner_labels` |
-| Function name case (`toJson`, `fromJson`) | several repos | Delivered by PR #17 |
+| Function name case (`toJson`, `fromJson`) | several repos | Comes with PR #17 (open) |
 | `pnpm/action-setup`, `ruby/setup-ruby`, `actions/setup-dotnet` | several repos | Phase 5: verification |
 | Local composite actions (`uses: ./.github/actions/x`) | several repos | Phase 5: expand their `run:` and mapped steps inline |
 | `secrets.*` | 5 repos | Not planned (section 16.2) |
@@ -926,11 +931,11 @@ anything. Reusable workflows and actions from other repositories remain out of s
 | **Phase 2: Humans and agents** | Setup, launchers, dashboard, watch, PR comment, MCP | Delivered. The owner started a run from the dashboard and read the result there (run 20261115-192555-9ef9, 72 minutes, all green) |
 | **Phase 3: Data science and releases** | Containers, services, artifact store, data hashes, promotion | Delivered with Podman instead of Docker. JuliaFlow's release candidate ran natively in 56 minutes and was promoted with a verified receipt |
 | **Phase 4: Team** | Machine labels, team guide, container evaluation | Delivered, with two simulated machines (the real second-PC check was skipped by the owner). GitHub App declined by the owner |
-| **Phase 5: Broad compatibility** | Most core CI jobs (tests, builds, lint, docs, benchmarks) of ordinary repositories on Linux and Windows run without hand work | Proposed (below). Its first items were delivered early by PR #17 |
+| **Phase 5: Broad compatibility** | Most core CI jobs (tests, builds, lint, docs, benchmarks) of ordinary repositories on Linux and Windows run without hand work | Proposed (below). Its first items come early with PR #17 (open) |
 
 ### 19.1 Phase 5: Broad compatibility
 
-Already delivered by PR #17 (open at the time of writing, branch `claude/compat-quick-fixes`):
+Coming with PR #17 (open at the time of writing, branch `claude/compat-quick-fixes`):
 any tag or commit-SHA pin of checkout, cache and the artifact actions; case-insensitive function
 names; precise reasons for `jobs.<id>.uses` (`unsupported_reusable_workflow`) and for `env:` given
 as one expression.
