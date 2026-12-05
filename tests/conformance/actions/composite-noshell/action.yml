@@ -1,0 +1,6 @@
+name: EasyCI conformance composite without shell
+description: A run step without shell, which GitHub rejects in composite actions (RT-COMP-2).
+runs:
+  using: composite
+  steps:
+    - run: echo "this should not run"

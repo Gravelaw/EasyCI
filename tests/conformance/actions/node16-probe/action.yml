@@ -1,0 +1,5 @@
+name: EasyCI conformance retired-Node probe
+description: Declares node16, which GitHub has retired, to record which Node runs it (RT-NODE-2).
+runs:
+  using: node16
+  main: main.js

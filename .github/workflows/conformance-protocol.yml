@@ -1,0 +1,77 @@
+# EasyCI conformance: the step protocol (docs/spec/RUNTIME.md, sections 5.2-5.4).
+# Started only by hand; it records GitHub's behaviour as the expected answers for EasyCI.
+name: conformance-protocol
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  protocol:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - name: Environment at the start (RT-ENV-1)
+        run: node tests/conformance/observe.js env-start
+      - name: Outputs and environment through files (RT-FILE-1, RT-FILE-2)
+        id: files
+        run: |
+          echo "single=one" >> "$GITHUB_OUTPUT"
+          printf 'multi<<CONF_EOF\nfirst line\nsecond line\nCONF_EOF\n' >> "$GITHUB_OUTPUT"
+          echo "with-equals=a=b=c" >> "$GITHUB_OUTPUT"
+          echo "CONF_ENV_A=alpha" >> "$GITHUB_ENV"
+          printf 'CONF_ENV_MULTI<<CONF_EOF\nline 1\nline 2\nCONF_EOF\n' >> "$GITHUB_ENV"
+          echo "CONF_ENV_A_SEEN_IN_SAME_STEP=${CONF_ENV_A:-unset}" >> "$GITHUB_OUTPUT"
+      - name: A refused variable through GITHUB_ENV (RT-FILE-5)
+        id: node_options
+        continue-on-error: true
+        run: echo "NODE_OPTIONS=--max-old-space-size=123" >> "$GITHUB_ENV"
+      - name: PATH additions (RT-FILE-3)
+        run: |
+          echo "$RUNNER_TEMP/conf-path-first" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/conf-path-second" >> "$GITHUB_PATH"
+      - name: Step summary (RT-FILE-6)
+        run: |
+          echo "## Conformance summary" >> "$GITHUB_STEP_SUMMARY"
+          echo "summary-line conf-mask-7d1" >> "$GITHUB_STEP_SUMMARY"
+      - name: Workflow commands (RT-CMD-1, RT-MASK-1)
+        id: commands
+        run: |
+          echo "::add-mask::conf-mask-7d1"
+          echo "masked value: conf-mask-7d1"
+          echo "::group::conf group"
+          echo "inside the group"
+          echo "::endgroup::"
+          echo "::notice title=conf notice::conf notice text"
+          echo "::warning file=README.md,line=1,col=2::conf warning text"
+          echo "::error file=README.md,line=3::conf error text"
+          echo "::debug::conf debug text"
+          echo "::stop-commands::conf-stop-token"
+          echo "::warning::conf text that must not become a warning"
+          echo "::conf-stop-token::"
+          echo "::warning::conf warning after resuming"
+      - name: Deprecated commands (RT-CMD-1)
+        id: legacy
+        continue-on-error: true
+        run: |
+          echo "::set-output name=legacy-out::legacy-value"
+          echo "::save-state name=legacy-state::legacy-state-value"
+      - name: Environment and step results after the protocol steps
+        env:
+          CONF_STEPS: ${{ toJSON(steps) }}
+        run: node tests/conformance/observe.js env-after
+      - name: Collect observations
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/observations"
+          test -f "$GITHUB_STEP_SUMMARY" && echo "exists" > "$RUNNER_TEMP/observations/summary-file.txt" || true
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: observations-protocol-${{ matrix.os }}
+          path: ${{ runner.temp }}/observations

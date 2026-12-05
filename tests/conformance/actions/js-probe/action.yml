@@ -1,0 +1,22 @@
+name: EasyCI conformance JavaScript probe
+description: Records what a JavaScript action sees in each phase (RT-IN, RT-FILE-4, RT-NODE).
+inputs:
+  label:
+    description: Names this use of the probe in the observations
+    required: true
+  probe-value:
+    description: An input with a hyphen and an expression default (RT-IN-1, RT-IN-2)
+    default: ${{ github.repository }}
+  must-have:
+    description: Declared required but not given in some tests (RT-IN-3)
+    required: true
+outputs:
+  label-out:
+    description: The label, echoed through GITHUB_OUTPUT
+  multi-out:
+    description: A multi-line output written with a delimiter
+runs:
+  using: node24
+  pre: pre.js
+  main: main.js
+  post: post.js
