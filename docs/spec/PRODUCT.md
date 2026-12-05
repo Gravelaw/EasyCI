@@ -20,7 +20,8 @@ What changed from draft 2:
   survey of 20 popular public repositories run on 2026-12-05. EasyCI targets core CI jobs (tests,
   builds, lint, docs, benchmarks: about 60% of surveyed job definitions); release, security-upload,
   automation and coverage jobs stay on GitHub. Section 3.1 compares EasyCI honestly with a
-  self-hosted runner, and positioning is the owner's first open question.
+  self-hosted runner; the owner chose its positioning: a focused local-verification layer for core
+  CI jobs (section 3.2).
 - **Roadmap.** The MVP and Phases 1-4 are marked delivered. Phase 5, "Broad compatibility", is new
   and has a measurable exit condition on core CI jobs. PR #17 (any version or SHA pin of mapped
   actions, case-insensitive functions) is open; the behaviour it brings is marked "(PR #17)" and
@@ -106,8 +107,8 @@ secrets, GitHub services or GitHub-only events and belong on GitHub (section 14.
 job definitions, 18 (about 7%) plan as runnable even with the action version fix of PR #17.
 
 The product is sound for repositories shaped like JuliaFlow and Ithax; it is not yet a general
-tool. Phase 5 (section 19) is the plan to close that gap for core CI jobs, and whether to go further
-is the owner's first open question (section 20.2).
+tool. Phase 5 (section 19) is the plan to close that gap for core CI jobs. The owner chose not to go
+further than core CI jobs (section 3.2).
 
 ## 2. Target users and personas
 
@@ -180,9 +181,22 @@ only about 7% of core CI job definitions in popular repositories plan as runnabl
 some job types (secrets, hosted services, GitHub-only events) will never be. A self-hosted runner
 has none of this cost.
 
-How EasyCI should position itself against these tools (stay a focused local-verification layer,
-hand unsupported jobs to a self-hosted runner or act, or pursue broad compatibility) is not decided
-here. It is the first open question for the owner (section 20.2).
+### 3.2 Positioning (decided 2026-12-05)
+
+Three roles were possible: (a) a focused local-verification layer for core CI jobs; (b) that, plus
+a backend handing unsupported jobs to a self-hosted runner or act; (c) broad Actions compatibility.
+**The owner chose (a).** In practice:
+
+- **Scope is core CI jobs:** tests, builds and packaging, lint, formatting and type checks, docs and
+  benchmarks (section 14.6). EasyCI runs them on any local commit, with evidence and reporting.
+- **Everything GitHub-hosted by nature stays on GitHub** (section 18), next to EasyCI's statuses.
+- **No hand-off backend.** EasyCI does not hand jobs it cannot run to a self-hosted runner or act; such
+  jobs stay honestly `unsupported`, with the escape hatches of section 14.5.
+- **No race for full compatibility.** EasyCI implements what core CI jobs of ordinary repositories
+  need (Phase 5), not every action, key and event. Each addition must earn its keep against the
+  survey.
+- **The value stays where only EasyCI provides it:** pre-push and agent-driven runs, the detached
+  supervisor, sealed evidence and promotion, `explain` and the plain-language status.
 
 ## 4. Decision: Jenkins off the critical path (done)
 
@@ -905,8 +919,10 @@ sections 14-16 above.
 - **Not a sandbox** for untrusted code.
 - **No GitHub secrets** (section 16.2), and no actions that only make sense with them
   (deployments, registry pushes, hosted coverage and code-scanning uploads).
-- **Not a full Actions emulator.** EasyCI implements the actions and keys it maps; it never
-  downloads and executes marketplace JavaScript or Docker actions.
+- **Not a full Actions emulator, and no hand-off to another runner.** EasyCI implements the
+  actions and keys core CI jobs need; it never downloads and executes marketplace JavaScript or
+  Docker actions, and it does not pass jobs it cannot run to a self-hosted runner or act (section
+  3.2).
 - **No GitHub App, no Check Runs, no webhooks** (the owner's decision; statuses through `gh` need no
   app, no private key and no inbound network).
 - **No deployment.** Promotion into a local release folder is the end of the line.
@@ -1014,41 +1030,18 @@ exit condition also needs a real third project, end to end.
 
 ### 20.2 Open questions for the owner
 
-1. **Positioning against a self-hosted runner and act.** Section 3.1 sets out what the
-   alternatives do better and what only EasyCI does. Which role should EasyCI take?
-   - **(a) A focused local-verification layer for core CI jobs.** Run tests, builds and lint on any
-     local commit, before or after a push, with evidence and reporting; leave everything else to
-     GitHub. Smallest ongoing cost of re-implementing Actions semantics; keeps EasyCI's distinct
-     value (pre-push and agent runs, sealed evidence, explain). Accepts that some repositories'
-     core jobs will need hatches for a long time.
-   - **(b) Add a backend that hands unsupported jobs to a self-hosted runner or act.** Covers the
-     long tail (any action, reusable workflows from other repositories) without re-implementing it.
-     Brings back what EasyCI set out to avoid for those jobs: a registered runner and Actions kept
-     enabled (runner), or Docker and approximate images (act); and those jobs lose EasyCI's
-     guarantees (honest `unsupported`, sealed evidence of each step).
-   - **(c) Pursue broad Actions compatibility.** Keep implementing actions, keys and events until
-     most workflows run as written. Highest ongoing cost, a moving target as GitHub and popular
-     actions change, and it still cannot cover secrets or GitHub-only events.
-
-   What the data favours: about 60% of surveyed job definitions are core CI and about 37% are
-   GitHub-hosted by nature, which points to (a) as the scope where EasyCI's value is clearest, with
-   (b) as a possible later escape hatch rather than (c). Phase 5 as written serves (a) and does not
-   preclude (b). This is a decision for the owner.
-2. **Phase 5 target.** Is 40% of core CI job definitions on Linux and Windows (and 15 of 20
+1. **Phase 5 target.** Is 40% of core CI job definitions on Linux and Windows (and 15 of 20
    repositories with a runnable test job) the right bar, or should Phase 5 aim lower and ship
    sooner?
-3. **Third project.** Which repository should be the third adopter? A public one with a Rust or
+2. **Third project.** Which repository should be the third adopter? A public one with a Rust or
    Node matrix would exercise the most Phase 5 items.
-4. **Branch refs.** PR #17 accepts any non-empty ref of a mapped action, branch refs (`@main`)
+3. **Branch refs.** PR #17 accepts any non-empty ref of a mapped action, branch refs (`@main`)
    included. Should branch refs stay accepted, or be reported unsupported because they change under
    the project's feet?
-5. **Provisioning.** Should `easyci setup --provision --apply` be allowed to run the script, or
+4. **Provisioning.** Should `easyci setup --provision --apply` be allowed to run the script, or
    should it only ever be shown, with the owner running it by hand?
-6. **Secrets.** Should a step that reads `secrets.NAME` be satisfiable from a host variable the
+5. **Secrets.** Should a step that reads `secrets.NAME` be satisfiable from a host variable the
    project lists in `required_env` (masked, never stored), or stay unsupported as today?
-
-`docs/status.md` cites draft 2's section numbers 14 and 16; they become 17 and 19 and will be
-updated there separately.
 
 ### 20.3 Decisions taken
 
@@ -1070,5 +1063,6 @@ updated there separately.
 | Second real PC check skipped | Phase 4 | Owner's decision; simulated instead |
 | `github.token` only by opt-in (`none` or `env`), never stored | After Phase 4 | For Ithax's `package` job |
 | Mapped actions accepted at any version tag or SHA pin | 2026-12 | PR #17; inputs checks follow in Phase 5 |
+| Positioning: a focused local-verification layer for core CI jobs, option (a); no hand-off backend, no broad emulation | 2026-12-05 | Section 3.2; the owner's choice |
 | Jobs that are GitHub-hosted by nature stay on GitHub | Draft 3 | Section 14.6 |
 | Ithax reporting turned on | 2026-12 | Every code job matched GitHub on 62abe60 |
