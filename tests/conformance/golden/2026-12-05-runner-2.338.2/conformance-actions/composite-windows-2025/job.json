@@ -1,0 +1,58 @@
+{
+ "name": "composite (windows-2025)",
+ "conclusion": "success",
+ "steps": [
+  {
+   "name": "Set up job",
+   "conclusion": "success"
+  },
+  {
+   "name": "Run actions/checkout@v7",
+   "conclusion": "success"
+  },
+  {
+   "name": "Change the probe's marker in the workspace only",
+   "conclusion": "success"
+  },
+  {
+   "name": "Local composite action reads the workspace (RT-RES-2, RT-COMP-1, RT-COMP-3)",
+   "conclusion": "success"
+  },
+  {
+   "name": "Same-repository composite action reads the running commit (RT-RES-3)",
+   "conclusion": "success"
+  },
+  {
+   "name": "Remote composite action (RT-RES-1, RT-COMP-1)",
+   "conclusion": "success"
+  },
+  {
+   "name": "Create a local action during the job",
+   "conclusion": "success"
+  },
+  {
+   "name": "A local action created by an earlier step (RT-RES-2)",
+   "conclusion": "success"
+  },
+  {
+   "name": "Composite run step without a shell (RT-COMP-2)",
+   "conclusion": "success"
+  },
+  {
+   "name": "Outputs and outcomes of the composite steps",
+   "conclusion": "success"
+  },
+  {
+   "name": "Run actions/upload-artifact@v7",
+   "conclusion": "success"
+  },
+  {
+   "name": "Post Run actions/checkout@v7",
+   "conclusion": "success"
+  },
+  {
+   "name": "Complete job",
+   "conclusion": "success"
+  }
+ ]
+}

@@ -1,0 +1,37 @@
+# EasyCI conformance: Docker container actions (docs/spec/RUNTIME.md, section 5.7).
+# Started only by hand; it records GitHub's behaviour as the expected answers for EasyCI.
+name: conformance-docker
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  docker:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - name: Dockerfile action (RT-DOCK-2)
+        id: dockerfile
+        uses: ./tests/conformance/actions/docker-probe
+        with:
+          label: dockerfile
+      - name: Image action through docker:// (RT-RES-4)
+        id: image
+        uses: docker://alpine:3.20
+        with:
+          entrypoint: /bin/sh
+          args: -c "env | grep -v -i -E 'token|secret|password|key' | sort > /github/workspace/.conformance-docker/docker-url.env; pwd > /github/workspace/.conformance-docker/docker-url.pwd"
+      - name: Collect observations
+        if: always()
+        env:
+          CONF_STEPS: ${{ toJSON(steps) }}
+        run: |
+          node tests/conformance/observe.js docker-after
+          cp -r .conformance-docker "$RUNNER_TEMP/observations/docker-container" || true
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: observations-docker
+          path: ${{ runner.temp }}/observations

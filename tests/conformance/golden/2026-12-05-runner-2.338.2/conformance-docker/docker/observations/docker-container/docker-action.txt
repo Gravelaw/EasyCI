@@ -1,0 +1,8 @@
+pwd=/github/workspace
+args=first-arg dockerfile
+github_workspace=/github/workspace
+github_output=/github/file_commands/set_output_e89c10fd-ea5d-4105-bfd2-28bd9c1f79c3
+github_env=/github/file_commands/set_env_e89c10fd-ea5d-4105-bfd2-28bd9c1f79c3
+github_path=/github/file_commands/add_path_e89c10fd-ea5d-4105-bfd2-28bd9c1f79c3
+github_event_path=/github/workflow/event.json
+home=/github/home

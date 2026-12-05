@@ -1,0 +1,17 @@
+name: EasyCI conformance Docker probe
+description: Records what a Docker container action sees (RT-DOCK-2).
+inputs:
+  label:
+    description: Names this use of the probe in the observations
+    required: true
+outputs:
+  docker-out:
+    description: Written through GITHUB_OUTPUT inside the container
+runs:
+  using: docker
+  image: Dockerfile
+  args:
+    - first-arg
+    - ${{ inputs.label }}
+  env:
+    CONF_FROM_ACTION_ENV: set-in-action-yml

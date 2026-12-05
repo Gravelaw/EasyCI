@@ -1,0 +1,26 @@
+name: EasyCI conformance composite probe
+description: Records what a composite action's steps see (RT-COMP, RT-RES-2, RT-RES-3).
+inputs:
+  label:
+    description: Names this use of the probe in the observations
+    required: true
+  greeting:
+    description: An input with a plain default
+    default: hello
+outputs:
+  result:
+    description: Mapped from a step output (RT-COMP-3)
+    value: ${{ steps.first.outputs.comp-out }}
+runs:
+  using: composite
+  steps:
+    - id: first
+      shell: bash
+      env:
+        CONF_GREETING: ${{ inputs.greeting }}
+        CONF_LABEL: ${{ inputs.label }}
+        CONF_ACTION_PATH: ${{ github.action_path }}
+      run: |
+        export CONF_MARKER="$(cat "$GITHUB_ACTION_PATH/marker.txt" 2>&1)"
+        node "$GITHUB_ACTION_PATH/observe.js" "comp-${{ inputs.label }}"
+        echo "comp-out=${{ inputs.greeting }}-done" >> "$GITHUB_OUTPUT"

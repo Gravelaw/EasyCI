@@ -1,0 +1,42 @@
+{
+ "name": "docker",
+ "conclusion": "success",
+ "steps": [
+  {
+   "name": "Set up job",
+   "conclusion": "success"
+  },
+  {
+   "name": "Pull alpine:3.20",
+   "conclusion": "success"
+  },
+  {
+   "name": "Run actions/checkout@v7",
+   "conclusion": "success"
+  },
+  {
+   "name": "Dockerfile action (RT-DOCK-2)",
+   "conclusion": "success"
+  },
+  {
+   "name": "Image action through docker:// (RT-RES-4)",
+   "conclusion": "success"
+  },
+  {
+   "name": "Collect observations",
+   "conclusion": "success"
+  },
+  {
+   "name": "Run actions/upload-artifact@v7",
+   "conclusion": "success"
+  },
+  {
+   "name": "Post Run actions/checkout@v7",
+   "conclusion": "success"
+  },
+  {
+   "name": "Complete job",
+   "conclusion": "success"
+  }
+ ]
+}
