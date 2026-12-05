@@ -1098,8 +1098,9 @@ applies the safeguards of section 11.1.
 
 - **JavaScript actions.** Download the action at the ref the workflow names, resolve it to a commit
   SHA and record the SHA and a digest (section 11.1). Run its `runs.pre`, `runs.main` and
-  `runs.post` with the Node version `runs.using` names (`node20`, `node24`), which EasyCI provides
-  inside the backend separately from the project's own Node. Inputs arrive as `INPUT_<NAME>`
+  `runs.post` with the Node version GitHub's runner uses for its `runs.using` (today Node 24 for
+  `node24`, `node20` and `node16` alike, as recorded on GitHub; RUNTIME.md, RT-NODE-1), which
+  EasyCI provides inside the backend separately from the project's own Node. Inputs arrive as `INPUT_<NAME>`
   variables with the defaults from `action.yml`; the `GITHUB_OUTPUT`, `GITHUB_ENV`, `GITHUB_PATH`
   and `GITHUB_STATE` files, `GITHUB_ACTION_PATH`, `GITHUB_EVENT_PATH` and `RUNNER_TOOL_CACHE` work
   as on GitHub, as do workflow commands such as `::add-mask::`, `::group::` and `::error::`.
@@ -1259,10 +1260,8 @@ for the owner's OK (open question 5).
 Draft 3's five questions (target, third project, branch refs, provisioning, secrets) were answered
 on 2026-12-05 and are in section 20.3. Still open:
 
-1. **Conformance recordings on GitHub.** May the runtime's conformance workflows be added to this
-   repository's `.github/workflows/` (started only by hand, free on a public repository) and run on
-   GitHub's hosted runners to record the expected results (RUNTIME.md, section 6)? (Draft 4's first
-   question, the runtime engine, was answered by the trial and is in section 20.3.)
+1. **Conformance recordings on GitHub.** Answered on 2026-12-05: yes (section 20.3). (Draft 4's
+   first question, the runtime engine, was answered by the trial and is also in section 20.3.)
 2. **GitHub-only services and events.** Should EasyCI later emulate any of them (for example a local
    stand-in for code-scanning uploads), or do they stay on GitHub?
 3. **Arm runners.** Should `*-arm` jobs count in the Phase 5 denominator and run under emulation on
@@ -1271,7 +1270,7 @@ on 2026-12-05 and are in section 20.3. Still open:
    their toolchain through the runtime, as on GitHub, instead of verifying the provisioned distro?
 5. **numpy fork.** May EasyCI's work create Gravelaw/numpy as a fork, so statuses can be posted
    (section 19.2)?
-6. **Node for JavaScript actions.** Should `easyci setup` download official Node.js binaries into
+6. **Node for JavaScript actions.** Should `easyci setup` download official Node.js 24 binaries into
    each backend (checked against nodejs.org's published sums, after asking the user), or should
    Node come only from the provisioning script of section 15.2 (RUNTIME.md, section 11)?
 
@@ -1298,6 +1297,7 @@ on 2026-12-05 and are in section 20.3. Still open:
 | Positioning revised: EasyCI builds the Actions capability itself (no hand-off to other runners); beginner friendly without compromising features | 2026-12-05 | Section 3.2; replaces draft 3's option (a) |
 | The runtime is installed and managed by EasyCI, on open-source engines where they fit; the engine is chosen by a time-boxed trial | 2026-12-05 | Section 19.1, item 1 |
 | Runtime engine: EasyCI writes its own action runtime in Python; GitHub's runner and act are references, not dependencies | 2026-12-05, after the trial | Section 19.1, item 1; [RUNTIME.md](RUNTIME.md). The owner asked for the runtime specification to be drafted on this basis |
+| Conformance workflows added to this repository (started only by hand) and recorded on GitHub's hosted runners | 2026-12-05 | RUNTIME.md, sections 6 and 6.1; PR #20 and the recorded answers under `tests/conformance/golden/` |
 | Phase 5 target: 100% of core CI jobs on GitHub-hosted Linux and Windows runners that need no GitHub-only service | 2026-12-05 | Section 19.1; replaces draft 3's 40% (draft 3 open question 1) |
 | Third project: numpy/numpy; first milestone its core Linux test jobs | 2026-12-05 | Section 19.2 (draft 3 open question 2) |
 | Branch refs (`@main`) of mapped and core actions stay accepted; third-party actions may be held to a pin policy | 2026-12-05 | Sections 14.4 and 11.1 (draft 3 open question 3) |
