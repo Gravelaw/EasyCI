@@ -199,6 +199,8 @@ If the workspace's copy turns out to be something EasyCI cannot run, the job fai
 
 An `actions/setup-*` step inside a composite action is checked like any other: before the job when its
 version is written out, and when it runs when the version comes from an input.
+A setup step checked while the job runs (these, and those with an `if:`) fails the job when the tool
+is missing or has another version, even with `continue-on-error`.
 
 ### Coming: JavaScript and Docker actions
 

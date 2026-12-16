@@ -114,6 +114,8 @@ class Cancelled(Exception):
 
 
 class Supervisor:
+    masked = None, []  # (number of secrets, what redact replaces); built when a secret is added
+
     def __init__(self, rd):
         self.rd = pathlib.Path(rd)
         self.request = store.read_json(self.rd / 'request.json')
@@ -127,7 +129,6 @@ class Supervisor:
         self.backends, self.probes = {}, {}
         self.outputs = {}
         self.annotations = []
-        self.masked = None, []  # (number of secrets, what redact replaces)
         self.secrets = [os.environ[n].encode() for n in ('GH_TOKEN', 'GITHUB_TOKEN') if os.environ.get(n)]
         self.last_save = 0
         # The plan was checked with the project's github_token setting; evaluate it the same way.
