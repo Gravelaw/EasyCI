@@ -56,6 +56,23 @@ def run_list(limit=30):
     return [cli.view(rd) for rd in dirs]
 
 
+def summaries(rd, run, limit=65536):
+    """What the jobs wrote to $GITHUB_STEP_SUMMARY and their annotations (already masked), as text."""
+    out = []
+    for job in run.get('jobs', []):
+        folder = rd / 'jobs' / job['name']
+        try:
+            with open(folder / 'summary.md', encoding='utf-8', errors='replace') as handle:
+                text = handle.read(limit)
+        except OSError:
+            text = ''
+        notes = [{k: a.get(k) for k in ('annotation_level', 'title', 'message', 'path', 'start_line')}
+                 for a in (store.read_json(folder / 'annotations.json') or [])[:50]]
+        if text or notes:
+            out.append({'job': job['name'], 'summary': text, 'annotations': notes})
+    return out
+
+
 def run_detail(run_id, tail=200):
     from easyci import cli
     reap_now()
@@ -73,6 +90,7 @@ def run_detail(run_id, tail=200):
         lines = path.read_text(encoding='utf-8', errors='replace').splitlines() if path.exists() else []
         log = '\n'.join(lines[-tail:])
     data['log_job'], data['log'] = job, log
+    data['summaries'] = summaries(rd, run)
     if data['state'] in ('failed', 'unsupported', 'timed_out', 'interrupted'):
         try:
             data['explain'] = explain.explain(rd, run, store.read_json(rd / 'plan.json') or {})
@@ -159,6 +177,13 @@ async function detail(id) {
     <td class="muted">${esc(j.reason||'')}</td></tr>`).join('') + '</table>';
   if (x.explain) h += `<h2>Why it failed</h2><div class="card">${esc(x.explain.summary)}</div>` +
     (x.explain.suggestions||[]).map(s => `<div class="card muted">Suggestion: ${esc(s)}</div>`).join('');
+  (x.summaries||[]).forEach(s => {
+    h += `<h2>Summary: ${esc(s.job)}</h2>`;
+    s.annotations.forEach(a => { h += `<div class="card"><b>${esc({failure:'Error',warning:'Warning',notice:'Notice'}[a.annotation_level]||'')}</b> ` +
+      `${a.title ? esc(a.title) + ': ' : ''}${esc(a.message)}` +
+      `${a.path && a.path !== '.github' ? ` <span class="muted">${esc(a.path)}${a.start_line ? ':' + a.start_line : ''}</span>` : ''}</div>`; });
+    if (s.summary) h += `<pre>${esc(s.summary)}</pre>`;
+  });
   if (x.log_job) h += `<h2>Log: ${esc(x.log_job)}</h2><pre id="log">${esc(x.log)}</pre>`;
   document.getElementById('app').innerHTML = h;
   const pre = document.getElementById('log'); if (pre) pre.scrollTop = pre.scrollHeight;

@@ -12,6 +12,7 @@ import time
 import traceback
 
 from easyci import SCHEMA, VERSION, explain, github, launch, snapshot, store, workflow
+from easyci.actions import plan as action_plan
 
 EXIT = {'passed': 0, 'failed': 1, 'unsupported': 4, 'timed_out': 6, 'cancelled': 6, 'interrupted': 6}
 GH_FIX = 'Run: gh auth login   (or pass --no-report to run without GitHub statuses)'
@@ -237,6 +238,7 @@ def plan_inputs(args, require_report=False):
            'backend': args.backend, 'default_backend': gcfg.get('backend'),
            'changed': changed_paths(repo, event, base, commit),
            'read_file': lambda path: snapshot.show(repo, commit, path)}  # files at the tested commit
+    inp['actions'] = action_plan.Loader(inp['read_file'], commit)
     try:
         plan = workflow.build_plan(files, cfg, inp)
     except workflow.ConfigError as error:

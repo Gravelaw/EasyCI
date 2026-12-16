@@ -131,6 +131,27 @@ class Wsl:
         if code != 0:
             raise RuntimeError(f'clone inside {self.distro} failed: {text[-300:]}')
 
+    def runner_root(self, rd, run_id, job):
+        """The folder the job's copies of its actions go under (`_actions`), next to its workspace."""
+        return f'{self.home()}/.easyci/work/{run_id}/.{job}'
+
+    def tool_cache(self):
+        return f'{self.home()}/.easyci/tool-cache'
+
+    def unpack(self, archive, dest):
+        """Unpack an action's archive into dest, without its top folder (executable bits and links kept)."""
+        q = shlex.quote
+        code, text = wsl_run(self.distro, f'mkdir -p {q(dest)} && tar -xzf {q(to_linux(archive))} -C {q(dest)} '
+                                          '--strip-components=1 --no-same-owner', timeout=600)
+        if code != 0:
+            raise RuntimeError(f'could not unpack {pathlib.Path(archive).name} inside {self.distro}: {text[-300:]}')
+
+    def read_file(self, path):
+        try:
+            return self.unc(path).read_bytes()
+        except OSError:
+            return None
+
     def mkdirs(self, path):
         wsl_run(self.distro, f'mkdir -p {shlex.quote(path)}')
 

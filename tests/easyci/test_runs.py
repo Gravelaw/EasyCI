@@ -181,6 +181,15 @@ class NativeRuns(EasyCITest):
         self.assertEqual({k: v[0] for k, v in self.final_statuses().items()},
                          {'easyci/image': 'error', 'easyci/node': 'error', 'easyci': 'error'})
 
+    def test_a_required_gpu_that_is_missing(self):
+        os.environ['EASYCI_FAKE_PROBES'] = json.dumps({'git': 'git version 2.50'})
+        repo = self.make_repo('on: push\njobs:\n  j:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo\n',
+                              {'easyci.yml': 'gpu: required\n'})
+        _, doc, _ = self.call('run', '--repo', repo, '--backend', 'fake', '--no-report')
+        _, data = self.wait(doc['data']['run_id'])
+        self.assertEqual((data['state'], data['jobs'][0]['reason']), ('unsupported', 'gpu_missing'))
+        self.assertIn('not found on fake', data['jobs'][0]['fix'])
+
     def test_detached_supervisor_outlives_its_launcher(self):
         repo = self.make_repo(sleeper(30))
         launcher = self.subprocess_cli('run', '--repo', repo, '--backend', 'native', '--no-report', '--json')

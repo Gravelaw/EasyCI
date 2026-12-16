@@ -31,7 +31,8 @@ def git_exe():
 
 
 def git(args, cwd, check=True, binary=False, timeout=300):
-    cmd = [git_exe(), '-c', 'core.hooksPath=', '-c', 'credential.helper=', '-c', 'core.autocrlf=false', *args]
+    cmd = [git_exe(), '-c', 'core.hooksPath=', '-c', 'credential.helper=', '-c', 'core.autocrlf=false',
+           '-c', 'core.longpaths=true', *args]  # paths over 260 characters, as on GitHub's Windows runners
     result = subprocess.run(cmd, cwd=cwd, env=git_env(), capture_output=True, timeout=timeout,
                             stdin=subprocess.DEVNULL, creationflags=NO_WINDOW)
     if check and result.returncode != 0:
@@ -109,6 +110,11 @@ def make_bundle(repo, commit, base, dest):
         return git(['rev-parse', f'{commit}^{{tree}}'], bare)
 
 
+def archive(repo, commit, dest):
+    """The files of a commit as a .tar.gz with one top folder, like GitHub's own archives."""
+    git(['archive', '--format=tar.gz', '--prefix=repository/', '-o', str(dest), commit], repo)
+
+
 def clone_bundle(bundle, dest, commit, tree, refs=None):
     """Clean clone of the bundle at commit; verifies identity and rejects symlinks and submodules.
 
@@ -116,7 +122,8 @@ def clone_bundle(bundle, dest, commit, tree, refs=None):
     scripts that compare with `origin/<default branch>` work as after a full checkout on GitHub."""
     dest = pathlib.Path(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
-    git(['clone', '--quiet', '--no-hardlinks', '--no-checkout', str(bundle), str(dest)], dest.parent)
+    git(['clone', '--quiet', '--no-hardlinks', '--no-checkout', '--config', 'core.longpaths=true', str(bundle), str(dest)],
+        dest.parent)
     git(['checkout', '--quiet', '--detach', commit], dest)
     if git(['rev-parse', 'HEAD'], dest) != commit or git(['rev-parse', 'HEAD^{tree}'], dest) != tree:
         raise GitError('checkout identity mismatch')

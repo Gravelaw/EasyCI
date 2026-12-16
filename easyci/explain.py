@@ -2,6 +2,7 @@
 import re
 
 from easyci import store
+from easyci.actions.plan import nested
 
 PATTERNS = [
     (r'command not found|is not recognized as an internal|No such file or directory.*(node|npm|julia|python)',
@@ -20,6 +21,16 @@ REASONS = {'cancelled': 'you asked to stop it', 'stalled': 'nothing was printed 
            'timeout': 'it ran past its time limit', 'supervisor_died': 'the EasyCI supervisor stopped',
            'busy': 'the machine was busy and --no-queue was given'}
 
+ACTION_REASONS = {
+    'action_not_found:': 'the action {} was not found on GitHub (check its name and ref, and `gh auth status`)',
+    'action_download_failed:': 'the action {} could not be downloaded (check the network and `gh auth status`)',
+    'action_cache_changed:': 'the cached copy of the action {} was changed; delete it so EasyCI downloads it again',
+    'action_unsafe_archive': 'the archive of an action has an unsafe path',
+    'action_metadata_missing:': 'the action {} has no action.yml',
+    'action_metadata_invalid:': 'the action.yml of {} is not valid',
+    'unsupported_action_runtime:': 'an action runs with `using: {}`, which EasyCI does not run',
+    'unsupported_action_nesting:': 'composite actions are nested too deeply: {}'}
+
 
 def minutes_text(seconds):
     m = store.minutes(seconds)
@@ -34,6 +45,9 @@ def why_unsupported(reason):
     reason = reason or ''
     if reason.startswith('unsupported_uses:'):
         return f'the workflow uses {reason.split(":", 1)[1]}, which EasyCI does not support yet'
+    for prefix, text in ACTION_REASONS.items():
+        if reason.startswith(prefix):
+            return text.format(reason.split(':', 1)[-1])
     if reason.startswith('toolchain_mismatch:'):
         return f'the installed toolchain does not match ({reason.split(":", 1)[1]})'
     if reason.startswith('toolchain_missing:'):
@@ -146,10 +160,13 @@ def explain(rd, run, plan):
         text = (rd / 'jobs' / bad['name'] / 'log.txt').read_text(encoding='utf-8', errors='replace')
     except OSError:
         text = ''
-    section = log_section(text, step['index']) if step else text.splitlines()
+    section = [line for line in (log_section(text, step['index']) if step else text.splitlines())
+               if not line.startswith(('##[error]Process completed with exit code', '##[easyci] step '))]
     excerpt = [line for line in section if line.strip()][-20:]
     pjob = next((j for j in plan.get('jobs', []) if j['id'] == bad['name']), {})
-    pstep = next((s for s in pjob.get('steps', []) if step and s['index'] == step['index']), {})
+    # For a composite action, the step inside it that failed.
+    wanted = (step.get('inner') or step)['index'] if step else None
+    pstep = next((s for s in nested(pjob.get('steps', [])) if step and s['index'] == wanted), {})
     command = (pstep.get('run') or pstep.get('uses') or '').strip().splitlines()[0] if pstep else ''
     suggestions = [tip for pattern, tip in PATTERNS if re.search(pattern, '\n'.join(excerpt), re.I)]
     if bad['state'] == 'unsupported':

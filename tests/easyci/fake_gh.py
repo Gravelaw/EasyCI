@@ -3,11 +3,17 @@
 FAKE_GH_PULLS (JSON list) answers `api repos/<o>/<r>/pulls...`; FAKE_GH_COMMIT_PULLS answers
 `api repos/<o>/<r>/commits/<sha>/pulls`; FAKE_GH_COMMENTS (a JSON file path) holds the PR comments,
 which POST and PATCH calls update, so tests can read back what was written.
+
+Actions: any `<owner>/<repo>` is a JavaScript action, unless FAKE_GH_ACTIONS (a folder) holds
+`<owner>/<repo>/...`, whose files are then its tarball. The owner `missing` has no repositories.
 """
+import hashlib
+import io
 import json
 import os
 import re
 import sys
+import tarfile
 
 args = sys.argv[1:]
 if args[:2] == ['auth', 'status']:
@@ -29,6 +35,31 @@ if args and args[0] == 'api':
     fields = dict(args[i + 1].split('=', 1) for i, a in enumerate(args) if a == '-f')
     store = os.environ.get('FAKE_GH_COMMENTS')
     comments = json.load(open(store, encoding='utf-8')) if store and os.path.exists(store) else []
+    action = re.fullmatch(r'repos/([^/]+)/([^/]+)/(?:commits/(.+)|tarball/([0-9a-f]{40}))', path)
+    if action and not path.endswith('/pulls'):
+        owner, repo, ref, sha = action.groups()
+        if owner == 'missing':
+            print('HTTP 404: Not Found', file=sys.stderr)
+            sys.exit(1)
+        if ref:
+            print(json.dumps({'sha': hashlib.sha1(f'{owner}/{repo}@{ref}'.encode()).hexdigest()}))
+            sys.exit(0)
+        folder = os.path.join(os.environ.get('FAKE_GH_ACTIONS') or os.devnull, owner, repo)
+        out = io.BytesIO()
+        with tarfile.open(fileobj=out, mode='w:gz') as tar:
+            if os.path.isdir(folder):
+                def mode(info):  # FAKE_GH_EXECUTABLE: a suffix, since Windows folders keep no executable bit
+                    suffix = os.environ.get('FAKE_GH_EXECUTABLE')
+                    info.mode = 0o755 if info.isdir() or suffix and info.name.endswith(suffix) else 0o644
+                    return info
+                tar.add(folder, f'{owner}-{repo}-{sha[:7]}', filter=mode)
+            else:
+                data = b"name: fake\nruns:\n  using: node20\n  main: index.js\n"
+                info = tarfile.TarInfo(f'{owner}-{repo}-{sha[:7]}/action.yml')
+                info.size = len(data)
+                tar.addfile(info, io.BytesIO(data))
+        sys.stdout.buffer.write(out.getvalue())
+        sys.exit(0)
     if path == 'user':
         if os.environ.get('FAKE_GH_USER_FAILS'):
             sys.exit(1)

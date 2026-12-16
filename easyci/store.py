@@ -141,13 +141,20 @@ def pid_alive(pid, image=None):
         k.CloseHandle(wintypes.HANDLE(handle))
 
 
+def long_path(path):
+    """A path Windows accepts beyond 260 characters; repositories hold deep folders."""
+    text = os.path.abspath(path)
+    return pathlib.Path('\\\\?\\' + text) if os.name == 'nt' and not text.startswith('\\\\') else pathlib.Path(text)
+
+
 def make_writable_and_remove(path):
     """rmtree that clears read-only bits (git pack files on Windows). Works on Python 3.11, which
     only has `onerror`; 3.12 added `onexc` and deprecated `onerror`."""
     def retry(func, target, _exc):
         os.chmod(target, stat.S_IWRITE)
         func(target)
-    if pathlib.Path(path).exists():
+    path = long_path(path)
+    if path.exists():
         if sys.version_info >= (3, 12):
             shutil.rmtree(path, onexc=retry)
         else:
