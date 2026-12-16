@@ -382,7 +382,7 @@ class Supervisor:
             if problem:
                 return ('unsupported', *problem)
         if self.plan.get('gpu') == 'required' and not probe.get('nvidia-smi'):
-            return 'unsupported', 'gpu_missing', f'nvidia-smi was not found on {where}; install the GPU driver.'
+            return 'unsupported', 'gpu_missing', f'nvidia-smi was not found on {job["backend"]}; install the GPU driver.'
         return None
 
     def run_job(self, job):
