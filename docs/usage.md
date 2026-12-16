@@ -120,7 +120,8 @@ Branch on `data.state` (`queued`, `preparing`, `running`, `passed`, `failed`, `u
 ## What EasyCI understands in a workflow
 
 - `run:` steps with `bash` semantics (Git Bash on `native`, real bash in WSL), `pwsh`,
-  `powershell`, `cmd` on `native`; `env`, `working-directory`, `continue-on-error`,
+  `powershell`, `cmd` on `native`, `python`, or a command of your own with `{0}` for the script's file
+  (`shell: bash -l {0}`); `env`, `working-directory`, `continue-on-error`,
   `timeout-minutes`, `id` with `$GITHUB_OUTPUT`, `$GITHUB_ENV`, `$GITHUB_PATH`,
   `$GITHUB_STEP_SUMMARY`, job `outputs`, `needs`.
 - Composite actions, as on GitHub: from the workspace (`uses: ./path`, read when the step starts),
@@ -131,7 +132,8 @@ Branch on `data.state` (`queued`, `preparing`, `running`, `passed`, `failed`, `u
   `::group::`, `::add-mask::value` and `::stop-commands::token`. Errors, warnings and notices are kept
   in the run's evidence (`jobs/<job>/annotations.json`) and shown, with the step summaries, on the
   run's page of the dashboard. `::add-mask::` replaces the value by `***` from then on.
-- `actions/checkout` (clean clone of the tested commit), `actions/setup-node`,
+- `actions/checkout` (clean clone of the tested commit, with `submodules: true` or `recursive`; see
+  "Submodules" below), `actions/setup-node`,
   `setup-python`, `setup-julia`, `setup-java`, `setup-go` and `astral-sh/setup-uv` (the installed
   version is **checked**, not installed; a setup step with an `if:` is checked only when it runs),
   `actions/upload-artifact` (from the workspace or `${{ runner.temp }}`) and
@@ -201,6 +203,21 @@ An `actions/setup-*` step inside a composite action is checked like any other: b
 version is written out, and when it runs when the version comes from an input.
 A setup step checked while the job runs (these, and those with an `if:`) fails the job when the tool
 is missing or has another version, even with `continue-on-error`.
+
+### Submodules
+
+With `submodules: true` (or `recursive`, for submodules of submodules), EasyCI fetches each
+submodule at the commit your project pins, before the first job starts. Like GitHub it takes only that
+commit, or the whole history with `fetch-depth: 0`. Copies are kept in `%EASYCI_HOME%\submodules\` and
+checked against their sha256 before every use, so later runs need no network for them. The run's
+evidence lists every submodule with its address, commit and sha256. Without `submodules:`, the folders
+stay empty, as on GitHub.
+
+- EasyCI does not use your GitHub login for submodules, so a private one cannot be fetched. The job then
+  fails with `submodule_unavailable:<path>`, even with `continue-on-error`.
+- A job that EasyCI runs through its own `command:` in `easyci.yml` gets empty submodule folders.
+- On `native`, symbolic links inside a submodule become small text files; the log says so. A symbolic link
+  in your project itself still stops the run (`unsupported_tree:symlink <path>`).
 
 ### Coming: JavaScript and Docker actions
 

@@ -190,10 +190,11 @@ class Mapping(unittest.TestCase):
                      'unsupported_container:container/services need a podman backend '
                      '(set container_backend: podman:<distro> in easyci.yml)',
                  'runs-on: ubuntu-latest\n    steps: [{run: x, shell: fish}]': 'unsupported_shell:fish',
+                 'runs-on: ubuntu-latest\n    steps: [{run: x, shell: "${{ matrix.s }} {0}"}]': 'unsupported_shell:${{ matrix.s }} {0}',
                  'runs-on: ubuntu-latest\n    steps: [{uses: actions/setup-node@v4, with: {node-version: lts/*}}]':
                      'toolchain_spec_unsupported:node lts/*',
-                 'runs-on: ubuntu-latest\n    steps: [{uses: actions/checkout@v4, with: {submodules: true}}]':
-                     'unsupported_checkout:submodules',
+                 'runs-on: ubuntu-latest\n    steps: [{uses: actions/checkout@v4, with: {submodules: "${{ matrix.s }}"}}]':
+                     'unsupported_checkout:submodules ${{ matrix.s }}',
                  'runs-on: ubuntu-latest\n    steps: [{uses: actions/checkout@v4, with: {ref: other}}]':
                      'unsupported_checkout:ref other'}
         for body, reason in cases.items():

@@ -7,7 +7,7 @@ import unittest
 from unittest import mock
 
 import ecsupport
-from easyci import dashboard, expr, store, supervisor
+from easyci import backends, dashboard, expr, store, supervisor
 from easyci.actions import composite, metadata, plan, protocol
 
 COMPOSITE = "name: x\nruns:\n  using: composite\n  steps:\n"
@@ -115,6 +115,19 @@ class Protocol(unittest.TestCase):
             with self.subTest(step=step), self.assertRaises(metadata.MetadataError) as caught:
                 metadata.parse(f'runs: {{using: composite, steps: [{step}]}}'.encode(), 'action.yml', 'x')
             self.assertEqual(caught.exception.reason, 'action_metadata_invalid:x')
+
+    def test_custom_shells(self):
+        numpy = 'script -q -e -c "bash --noprofile --norc -eo pipefail {0}"'
+        for shell, script, want in (
+                (numpy, '/t/1.sh', ['script', '-q', '-e', '-c', 'bash --noprofile --norc -eo pipefail /t/1.sh']),
+                (numpy, '/a b/1.sh', ['script', '-q', '-e', '-c', "bash --noprofile --norc -eo pipefail '/a b/1.sh'"]),
+                ('bash -l {0}', '/a b/1.sh', ['bash', '-l', '/a b/1.sh']), ('perl {0}', 'C:\\x\\1', ['perl', 'C:\\x\\1']),
+                ('x "" "\\"a" {{}} \'b c\' {0}', 's', ['x', '', '"a', '{}', "'b", "c'", 's'])):
+            with self.subTest(shell=shell):
+                self.assertEqual(backends.custom_shell(shell, script), want)
+        for bad in ('fish', 'bash {1}', 'bash {0!r}', '"C:/my bash" {0}', 'x {{0}}'):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                backends.custom_shell(bad, 's')
 
     def test_action_names_count_like_the_runner(self):
         steps = [{'index': 0, 'kind': 'run'}, {'index': 1, 'uses': 'actions/checkout@v4'}, {'index': 2}, {'index': 3, 'id': 'x'},
@@ -351,6 +364,16 @@ class Running(ActionTest):
         self.assertEqual(data['state'], 'passed', log)
         self.assertIn('{\n  "o": {\n    "outputs": {\n      "r": "deep-er"', log)
         self.assertEqual(job['steps'][0]['steps'][0]['steps'][0]['index'], '1.1.1')
+
+    def test_custom_shells_run(self):
+        steps = ("      - {shell: python, run: 'import os; print(\"python\", 6 * 7, os.environ[\"CI\"])'}\n"
+                 "      - {shell: 'bash -u {0}', run: 'false; echo no-errexit'}\n"
+                 "      - {shell: 'bash -c \"bash -e {0}\"', run: 'false; echo not-reached'}\n")
+        data, log, _, _ = self.go(steps)
+        self.assertIn('\npython 42 true\n', log)
+        self.assertIn('\nno-errexit\n', log)
+        self.assertNotIn('\nnot-reached', log)
+        self.assertEqual((data['state'], data['jobs'][0]['failed_step']['index']), ('failed', 3))
 
     def test_commands_masks_and_summary(self):
         steps = """\

@@ -7,8 +7,8 @@ import re
 import shutil
 import subprocess
 
-from easyci import snapshot, store
-from easyci.backends import NO_WINDOW, Proc, WinJob, collect, find_metrics, host_env, kill_tree, run_quiet
+from easyci import snapshot, store, submodules
+from easyci.backends import NO_WINDOW, Proc, WinJob, collect, custom_shell, find_metrics, host_env, kill_tree, run_quiet
 
 PROBES = {'node': ['node', '--version'], 'npm': ['npm', '--version'], 'python': ['python', '--version'],
           'julia': ['julia', '--version'], 'java': ['java', '-version'], 'go': ['go', 'version'],
@@ -41,7 +41,11 @@ def git_bash():
 
 
 def shell_command(shell, path):
-    p = str(path).replace('\\', '/') if shell in ('bash', 'sh') else str(path)
+    base = shell.split()[0]
+    p = str(path).replace('\\', '/') if base in ('bash', 'sh') else str(path)
+    if '{0}' in shell:
+        command = custom_shell(shell, p)
+        return [(git_bash() or base) if base == 'bash' else command[0], *command[1:]]
     if shell == 'bash':
         return [git_bash() or 'bash', '--noprofile', '--norc', '-eo', 'pipefail', p]
     if shell == 'sh':
@@ -55,6 +59,7 @@ def shell_command(shell, path):
 
 
 def script_text(shell, body):
+    shell = shell.split()[0]
     if shell in ('pwsh', 'powershell'):
         return ("$ErrorActionPreference = 'stop'\n" + body +
                 "\nif ((Test-Path -LiteralPath variable:\\LASTEXITCODE)) { exit $LASTEXITCODE }\n")
@@ -63,7 +68,7 @@ def script_text(shell, body):
     return body.replace('\r\n', '\n')
 
 
-EXT = {'bash': '.sh', 'sh': '.sh', 'pwsh': '.ps1', 'powershell': '.ps1', 'cmd': '.cmd'}
+EXT = {'bash': '.sh', 'sh': '.sh', 'pwsh': '.ps1', 'powershell': '.ps1', 'cmd': '.cmd', 'python': '.py'}
 
 
 class Native:
@@ -100,6 +105,9 @@ class Native:
             store.make_writable_and_remove(dest)
         snapshot.clone_bundle(bundle, dest, commit, tree, refs)
 
+    def checkout_submodules(self, ws, modules):
+        submodules.checkout(pathlib.Path(ws), modules)
+
     def runner_root(self, rd, run_id, job):
         """The folder the job's copies of its actions go under (`_actions`), next to its workspace."""
         return str(pathlib.Path(rd) / 'workspace' / f'.{job}')
@@ -128,7 +136,7 @@ class Native:
     def start(self, shell, body, env, cwd, job_dir, index):
         steps = pathlib.Path(job_dir) / 'steps'
         steps.mkdir(parents=True, exist_ok=True)
-        path = steps / f'{index}{EXT[shell]}'
+        path = steps / f'{index}{EXT.get(shell.split()[0], "")}'
         path.write_bytes(script_text(shell, body).encode('utf-8'))
         full_env = {**host_env(), **env}
         if env.get('EASYCI_PATH_PREPEND'):  # $GITHUB_PATH additions of earlier steps

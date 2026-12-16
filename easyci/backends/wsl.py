@@ -13,7 +13,8 @@ import shlex
 import subprocess
 import time
 
-from easyci.backends import NO_WINDOW, Proc, collect, find_metrics, kill_tree, run_quiet
+from easyci import submodules
+from easyci.backends import NO_WINDOW, Proc, collect, custom_shell, find_metrics, kill_tree, run_quiet
 
 PROBE_TOOLS = {'python': 'python3'}
 
@@ -41,6 +42,11 @@ def default_distro():
         if item['default']:
             return item['name']
     return None
+
+
+def shell_words(shell, script):
+    """The command that runs a step's script, as GitHub's runner starts it on Linux."""
+    return custom_shell({'bash': 'bash --noprofile --norc -eo pipefail {0}', 'sh': 'sh -e {0}'}.get(shell, shell), script)
 
 
 def to_linux(win_path):
@@ -131,6 +137,15 @@ class Wsl:
         if code != 0:
             raise RuntimeError(f'clone inside {self.distro} failed: {text[-300:]}')
 
+    def checkout_submodules(self, ws, modules):
+        script = submodules.script(ws, modules, shlex.quote, to_linux)
+        if not script:
+            return
+        code, text = wsl_run(self.distro, 'set -e; export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0\n'
+                             + script, timeout=1800)
+        if code != 0:
+            raise RuntimeError(f'submodule checkout inside {self.distro} failed: {text.strip()[-300:]}')
+
     def runner_root(self, rd, run_id, job):
         """The folder the job's copies of its actions go under (`_actions`), next to its workspace."""
         return f'{self.home()}/.easyci/work/{run_id}/.{job}'
@@ -163,9 +178,8 @@ class Wsl:
         steps.mkdir(parents=True, exist_ok=True)
         script, wrapper, pgid = steps / f'{index}.sh', steps / f'{index}.wrap.sh', steps / f'{index}.pgid'
         script.write_bytes(body.replace('\r\n', '\n').encode('utf-8'))
-        run = 'bash --noprofile --norc -eo pipefail' if shell == 'bash' else 'sh -e'
         q = shlex.quote
-        last = command or f'exec {run} {q(to_linux(script))}'
+        last = command or 'exec ' + ' '.join(q(word) for word in shell_words(shell, to_linux(script)))
         wrapper.write_bytes((f'echo $$ > {q(to_linux(pgid))}\ncd {q(cwd)} || exit 1\n'
                              '[ -n "${EASYCI_PATH_PREPEND:-}" ] && export PATH="$EASYCI_PATH_PREPEND:$PATH"\n'
                              f'{last}\n').encode('utf-8'))

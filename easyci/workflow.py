@@ -5,9 +5,9 @@ import re
 
 import yaml
 
-from easyci import expr, store
+from easyci import expr, store, submodules
 from easyci.actions import plan as action_plan
-from easyci.backends import version_matches  # noqa: F401 - re-exported for callers
+from easyci.backends import custom_shell, version_matches  # noqa: F401 - version_matches is re-exported for callers
 from easyci.expr import Unsupported
 
 
@@ -47,6 +47,7 @@ CACHE = ('actions/cache', 'actions/cache/restore', 'actions/cache/save')  # loca
 # repositories move to new majors (checkout v6/v7) or pin by SHA for supply-chain safety.
 VERSIONED = {'actions/checkout', 'actions/upload-artifact', 'actions/download-artifact', *CACHE}
 SHELLS = {'bash', 'sh', 'pwsh', 'powershell', 'cmd'}
+WINDOWS_SHELLS = {'pwsh', 'powershell', 'cmd'}
 BACKEND = re.compile(r'(native|fake|wsl(:[A-Za-z0-9._-]+)?|podman:[A-Za-z0-9._-]+)\Z')
 LOCKFILES = ('package-lock.json', 'Project.toml', 'Manifest.toml', 'uv.lock', 'poetry.lock')
 
@@ -272,9 +273,17 @@ def resolve_shell(step_shell, defaults, backend, runs_on):
     shell = step_shell or defaults.get('shell')
     if shell is None:
         shell = 'pwsh' if backend == 'native' and 'windows' in runs_on else 'bash'
+    if shell == 'python':
+        return 'python {0}'  # what the runner makes of it
     if shell not in SHELLS:
-        raise Unsupported(f'unsupported_shell:{shell}')
-    if str(backend).startswith(('wsl', 'podman:')) and shell in ('pwsh', 'powershell', 'cmd'):
+        # A command of its own: `{0}` stands for the script's file. GitHub refuses it without one.
+        try:
+            known = '${{' not in str(shell) and custom_shell(str(shell), 'script')
+        except ValueError:
+            known = False
+        if not known:
+            raise Unsupported(f'unsupported_shell:{shell}')
+    if str(backend).startswith(('wsl', 'podman:')) and shell.split()[0] in WINDOWS_SHELLS:
         raise Unsupported(f'unsupported_shell:{shell} on {backend}')
     return shell
 
@@ -401,14 +410,20 @@ def plan_step(index, step, ctx):
     if name in VERSIONED and not ver.strip():
         raise Unsupported(f'unsupported_uses:{uses} (no version)')
     if name == 'actions/checkout':
-        if str(with_.get('submodules', 'false')).lower() not in ('false', ''):
-            raise Unsupported('unsupported_checkout:submodules')
+        if '${{' in str(with_.get('submodules', '')):
+            raise Unsupported(f'unsupported_checkout:submodules {with_["submodules"]}')
         if with_.get('repository') not in (None, '', ctx['github']['repository'], '${{ github.repository }}'):
             raise Unsupported(f'unsupported_checkout:repository {with_["repository"]}')
         ref = expr.interpolate(str(with_.get('ref', '')), {'github': ctx['github']})
         if ref not in ('', ctx['github']['sha'], ctx['github']['ref_name'], ctx['github']['ref']):
             raise Unsupported(f'unsupported_checkout:ref {ref}')
         out.update(kind='checkout', path=with_.get('path') or '', decision='clean clone of the run commit from the bundle')
+        wanted = submodules.mode(with_.get('submodules'))
+        if wanted:
+            # Like the action, only the pinned commits unless the whole history is asked for (or might be).
+            depth = str(with_.get('fetch-depth', '1')).strip()
+            out.update(submodules=wanted, full_history=depth == '0' or '${{' in depth)
+            out['decision'] += f', and its submodules{" and theirs" if wanted == "recursive" else ""} at the commits it pins'
     elif name in SETUP:
         tool, key = SETUP[name]
         if any(str(k).endswith('-file') and not (tool == 'uv' and k == 'manifest-file') for k in with_):
