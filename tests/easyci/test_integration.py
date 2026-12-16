@@ -7,6 +7,7 @@ import json
 import os
 import time
 import unittest
+import unittest.mock
 
 from ecsupport import EasyCITest
 from easyci import store
@@ -95,6 +96,7 @@ runs:
   steps:
     - {id: s, shell: sh, run: '"$GITHUB_ACTION_PATH/tool.sh" "${{ inputs.who }}" >> "$GITHUB_OUTPUT"'}
     - {shell: sh, run: 'echo "LAST=${{ inputs.who }}" >> "$GITHUB_ENV"'}
+    - {shell: 'sh -c "sh -e {0}"', run: 'echo custom-shell; echo "::notice::from ${{ inputs.who }}"'}
 """
 
 
@@ -117,7 +119,9 @@ def run_composites(test, backend, container='', config=''):
     test.assertEqual(code, 0, doc)
     code, data = test.wait(doc['data']['run_id'], timeout=600)
     rd = store.find_run(doc['data']['run_id'])
-    test.assertEqual((code, data['state']), (0, 'passed'), (rd / 'jobs/j/log.txt').read_text(encoding='utf-8'))
+    log = (rd / 'jobs/j/log.txt').read_text(encoding='utf-8')
+    test.assertEqual((code, data['state']), (0, 'passed'), log)
+    test.assertIn('\ncustom-shell\n##[notice]from remote\n', log)
 
 
 @unittest.skipUnless(ENABLED and PODMAN, 'set EASYCI_INTEGRATION=1 and EASYCI_TEST_PODMAN_DISTRO=<a distro with podman>')
@@ -175,6 +179,10 @@ jobs:
 
     def test_composite_actions_in_a_job_container(self):
         run_composites(self, (), '    container: docker.io/library/alpine:3.20\n', f'container_backend: podman:{PODMAN}\n')
+
+    def test_a_home_folder_with_a_space(self):
+        with unittest.mock.patch.dict(os.environ, EASYCI_HOME=str(self.tmp / 'John Smith')):
+            run_composites(self, (), '    container: docker.io/library/alpine:3.20\n', f'container_backend: podman:{PODMAN}\n')
 
     def containers(self, run_id):
         from easyci.backends import wsl
@@ -311,6 +319,22 @@ class RealWsl(EasyCITest):
 
     def test_composite_actions(self):
         run_composites(self, ('--backend', self.backend))
+
+    def test_a_home_folder_with_a_space(self):
+        with unittest.mock.patch.dict(os.environ, EASYCI_HOME=str(self.tmp / 'John Smith')):
+            run_composites(self, ('--backend', self.backend))
+
+    def test_a_pseudo_terminal_shell(self):  # numpy's meson_actions
+        shell = '\'script -q -e -c "bash --noprofile --norc -eo pipefail {0}"\''
+        steps = (f'on: push\njobs:\n  stub:\n    runs-on: ubuntu-latest\n    steps:\n      - shell: {shell}\n'
+                 '        run: |\n          test -t 1 && echo a-terminal\n          echo "::group::inside"\n'
+                 f'          echo "o=1" >> "$GITHUB_OUTPUT"\n      - shell: {shell}\n        run: exit 5\n')
+        run_id = self.start_wsl(self.make_repo(steps))
+        _, data = self.wait(run_id, timeout=120)
+        log = (store.find_run(run_id) / 'jobs/stub/log.txt').read_text(encoding='utf-8')
+        self.assertIn('\na-terminal\n##[group]inside\n', log)
+        self.assertEqual((data['state'], data['jobs'][0]['failed_step']['index']), ('failed', 2), log)
+        self.assertIn('exit code 5', log)
 
     def test_postgres_service_as_a_non_root_default_user(self):
         # Review finding: runuser needs root. Run every service command as the distro's `nobody` user,

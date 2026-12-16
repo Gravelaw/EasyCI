@@ -22,6 +22,7 @@ REASONS = {'cancelled': 'you asked to stop it', 'stalled': 'nothing was printed 
            'busy': 'the machine was busy and --no-queue was given'}
 
 ACTION_REASONS = {
+    'submodule_unavailable:': 'the submodule {} could not be fetched',
     'action_not_found:': 'the action {} was not found on GitHub (check its name and ref, and `gh auth status`)',
     'action_download_failed:': 'the action {} could not be downloaded (check the network and `gh auth status`)',
     'action_cache_changed:': 'the cached copy of the action {} was changed; delete it so EasyCI downloads it again',

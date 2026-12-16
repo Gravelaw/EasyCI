@@ -7,8 +7,8 @@ import re
 import shutil
 import subprocess
 
-from easyci import snapshot, store
-from easyci.backends import NO_WINDOW, Proc, WinJob, collect, find_metrics, host_env, kill_tree, run_quiet
+from easyci import snapshot, store, submodules
+from easyci.backends import NO_WINDOW, Proc, WinJob, collect, custom_shell, find_metrics, host_env, kill_tree, run_quiet
 
 PROBES = {'node': ['node', '--version'], 'npm': ['npm', '--version'], 'python': ['python', '--version'],
           'julia': ['julia', '--version'], 'java': ['java', '-version'], 'go': ['go', 'version'],
@@ -40,6 +40,34 @@ def git_bash():
     return None
 
 
+def without_spaces(path):
+    """The path in a form without spaces (Windows' short names), for a custom shell."""
+    text = str(path)
+    if ' ' in text and os.name == 'nt':
+        import ctypes
+        buffer = ctypes.create_unicode_buffer(1024)
+        if ctypes.windll.kernel32.GetShortPathNameW(text, buffer, len(buffer)):
+            text = buffer.value
+    if ' ' in text:
+        raise RuntimeError(f'a custom `shell:` needs a path without spaces, but EasyCI keeps the script at {path}. '
+                           'Set EASYCI_HOME to a folder without spaces.')
+    return text
+
+
+def custom_command(shell, path, search):
+    """A custom shell's command. Its program is looked up in `search`, the step's own PATH: Windows alone
+    would look in the PATH (and the folder) of EasyCI's Python first."""
+    base, path = shell.split()[0], without_spaces(path)
+    command = custom_shell(shell, path.replace('\\', '/') if base in ('bash', 'sh') else path)
+    bash = git_bash() if base in ('bash', 'sh') else None
+    if base == 'sh' and bash:
+        bash = next((str(p) for p in [pathlib.Path(bash).with_name('sh.exe')] if p.is_file()), None)
+    program = bash or shutil.which(command[0], path=search)
+    if not program:
+        raise RuntimeError(f'{command[0]}: command not found (shell: {shell})')
+    return [program, *command[1:]]
+
+
 def shell_command(shell, path):
     p = str(path).replace('\\', '/') if shell in ('bash', 'sh') else str(path)
     if shell == 'bash':
@@ -55,6 +83,7 @@ def shell_command(shell, path):
 
 
 def script_text(shell, body):
+    shell = shell.split()[0]
     if shell in ('pwsh', 'powershell'):
         return ("$ErrorActionPreference = 'stop'\n" + body +
                 "\nif ((Test-Path -LiteralPath variable:\\LASTEXITCODE)) { exit $LASTEXITCODE }\n")
@@ -63,7 +92,7 @@ def script_text(shell, body):
     return body.replace('\r\n', '\n')
 
 
-EXT = {'bash': '.sh', 'sh': '.sh', 'pwsh': '.ps1', 'powershell': '.ps1', 'cmd': '.cmd'}
+EXT = {'bash': '.sh', 'sh': '.sh', 'pwsh': '.ps1', 'powershell': '.ps1', 'cmd': '.cmd', 'python': '.py'}
 
 
 class Native:
@@ -100,6 +129,12 @@ class Native:
             store.make_writable_and_remove(dest)
         snapshot.clone_bundle(bundle, dest, commit, tree, refs)
 
+    def set_origin(self, ws, url):
+        snapshot.git(['remote', 'set-url', 'origin', url], ws)
+
+    def checkout_submodules(self, ws, modules):
+        submodules.checkout(pathlib.Path(ws), modules)
+
     def runner_root(self, rd, run_id, job):
         """The folder the job's copies of its actions go under (`_actions`), next to its workspace."""
         return str(pathlib.Path(rd) / 'workspace' / f'.{job}')
@@ -128,7 +163,7 @@ class Native:
     def start(self, shell, body, env, cwd, job_dir, index):
         steps = pathlib.Path(job_dir) / 'steps'
         steps.mkdir(parents=True, exist_ok=True)
-        path = steps / f'{index}{EXT[shell]}'
+        path = steps / f'{index}{EXT.get(shell.split()[0], "")}'
         path.write_bytes(script_text(shell, body).encode('utf-8'))
         full_env = {**host_env(), **env}
         if env.get('EASYCI_PATH_PREPEND'):  # $GITHUB_PATH additions of earlier steps
@@ -138,7 +173,8 @@ class Native:
             self.winjob = WinJob()
         job = getattr(self, 'winjob', None)
         kwargs = {'start_new_session': True} if os.name != 'nt' else {'creationflags': NO_WINDOW | 0x4}  # SUSPENDED
-        popen = subprocess.Popen(shell_command(shell, path), cwd=cwd, env=full_env, stdin=subprocess.DEVNULL,
+        command = custom_command(shell, path, full_env.get('PATH')) if '{0}' in shell else shell_command(shell, path)
+        popen = subprocess.Popen(command, cwd=cwd, env=full_env, stdin=subprocess.DEVNULL,
                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, close_fds=True, **kwargs)
         if job and not job.adopt(popen):
             store.log(f'could not assign step {index} to a job object; kill falls back to taskkill /T')

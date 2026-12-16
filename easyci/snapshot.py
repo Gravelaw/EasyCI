@@ -30,10 +30,13 @@ def git_exe():
     return os.environ.get('EASYCI_GIT') or shutil.which('git') or 'git'
 
 
-def git(args, cwd, check=True, binary=False, timeout=300):
-    cmd = [git_exe(), '-c', 'core.hooksPath=', '-c', 'credential.helper=', '-c', 'core.autocrlf=false',
-           '-c', 'core.longpaths=true', *args]  # paths over 260 characters, as on GitHub's Windows runners
-    result = subprocess.run(cmd, cwd=cwd, env=git_env(), capture_output=True, timeout=timeout,
+def git_command(args):
+    return [git_exe(), '-c', 'core.hooksPath=', '-c', 'credential.helper=', '-c', 'core.autocrlf=false',
+            '-c', 'core.longpaths=true', *args]  # paths over 260 characters, as on GitHub's Windows runners
+
+
+def git(args, cwd, check=True, binary=False, timeout=300, env=None):
+    result = subprocess.run(git_command(args), cwd=cwd, env={**git_env(), **(env or {})}, capture_output=True, timeout=timeout,
                             stdin=subprocess.DEVNULL, creationflags=NO_WINDOW)
     if check and result.returncode != 0:
         raise GitError(f'git {args[0]} failed: {result.stderr.decode(errors="replace").strip()[:300]}')
@@ -116,7 +119,7 @@ def archive(repo, commit, dest):
 
 
 def clone_bundle(bundle, dest, commit, tree, refs=None):
-    """Clean clone of the bundle at commit; verifies identity and rejects symlinks and submodules.
+    """Clean clone of the bundle at commit; verifies identity. Submodule folders are left empty.
 
     `refs` ({ref: sha}) are created after the clone, e.g. refs/remotes/origin/main at the base, so
     scripts that compare with `origin/<default branch>` work as after a full checkout on GitHub."""
@@ -133,6 +136,6 @@ def clone_bundle(bundle, dest, commit, tree, refs=None):
 
 
 def links_in_tree(repo, commit):
-    """Paths of tracked symlinks (120000) and submodules (160000) at commit."""
+    """Paths of tracked symlinks (120000) at commit."""
     out = git(['ls-tree', '-r', commit], repo, check=False) or ''
-    return [line.split('\t', 1)[1] for line in out.splitlines() if line.startswith(('120000 ', '160000 '))]
+    return [line.split('\t', 1)[1] for line in out.splitlines() if line.startswith('120000 ')]

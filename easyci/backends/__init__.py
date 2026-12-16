@@ -280,3 +280,31 @@ def version_matches(requested, actual):
     have = found.group(1).split('.')
     want = str(requested).strip().lstrip('v').split('.')
     return len(have) >= len(want) and all(w in ('x', '*') or w == h for w, h in zip(want, have))
+
+
+def custom_shell(shell, script):
+    """The command of a custom `shell:` such as `bash -l {0}`, as the runner starts it: split at spaces,
+    where only double quotes group and a backslash escapes a double quote; `{0}` is the script's file (its
+    path must have no spaces, which a command inside the command would trip over, as on GitHub),
+    and {{ and }} are braces. Raises ValueError for one the runner would refuse."""
+    text = shell.strip().replace('{{', '\1').replace('}}', '\2').replace('{0}', '\3')
+    command, _, arguments = text.partition(' ')
+    if '\3' not in arguments or '\3' in command or text.startswith('"') or re.search('[{}]', text):
+        raise ValueError(f'not a shell command with {{0}}: {shell}')
+    words, word, quoted, i = [], None, False, 0
+    while i < len(text):
+        char = text[i]
+        if char == '\\' and text[i + 1:i + 2] == '"':
+            word, i = (word or '') + '"', i + 2
+            continue
+        if char == '"':
+            quoted, word = not quoted, word or ''
+        elif char in ' \t' and not quoted:
+            if word is not None:
+                words.append(word)
+            word = None
+        else:
+            word = (word or '') + char
+        i += 1
+    words += [] if word is None else [word]
+    return [item.replace('\1', '{').replace('\2', '}').replace('\3', script) for item in words]

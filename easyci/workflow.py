@@ -5,9 +5,9 @@ import re
 
 import yaml
 
-from easyci import expr, store
+from easyci import expr, store, submodules
 from easyci.actions import plan as action_plan
-from easyci.backends import version_matches  # noqa: F401 - re-exported for callers
+from easyci.backends import custom_shell, version_matches  # noqa: F401 - version_matches is re-exported for callers
 from easyci.expr import Unsupported
 
 
@@ -47,6 +47,7 @@ CACHE = ('actions/cache', 'actions/cache/restore', 'actions/cache/save')  # loca
 # repositories move to new majors (checkout v6/v7) or pin by SHA for supply-chain safety.
 VERSIONED = {'actions/checkout', 'actions/upload-artifact', 'actions/download-artifact', *CACHE}
 SHELLS = {'bash', 'sh', 'pwsh', 'powershell', 'cmd'}
+WINDOWS_SHELLS = {'pwsh', 'powershell', 'cmd'}
 BACKEND = re.compile(r'(native|fake|wsl(:[A-Za-z0-9._-]+)?|podman:[A-Za-z0-9._-]+)\Z')
 LOCKFILES = ('package-lock.json', 'Project.toml', 'Manifest.toml', 'uv.lock', 'poetry.lock')
 
@@ -272,9 +273,17 @@ def resolve_shell(step_shell, defaults, backend, runs_on):
     shell = step_shell or defaults.get('shell')
     if shell is None:
         shell = 'pwsh' if backend == 'native' and 'windows' in runs_on else 'bash'
+    if shell == 'python':
+        return 'python {0}'  # what the runner makes of it
     if shell not in SHELLS:
-        raise Unsupported(f'unsupported_shell:{shell}')
-    if str(backend).startswith(('wsl', 'podman:')) and shell in ('pwsh', 'powershell', 'cmd'):
+        # A command of its own: `{0}` stands for the script's file. GitHub refuses it without one.
+        try:
+            known = '${{' not in str(shell) and custom_shell(str(shell), 'script')
+        except ValueError:
+            known = False
+        if not known:
+            raise Unsupported(f'unsupported_shell:{shell}')
+    if str(backend).startswith(('wsl', 'podman:')) and shell.split()[0] in WINDOWS_SHELLS:
         raise Unsupported(f'unsupported_shell:{shell} on {backend}')
     return shell
 
@@ -401,14 +410,18 @@ def plan_step(index, step, ctx):
     if name in VERSIONED and not ver.strip():
         raise Unsupported(f'unsupported_uses:{uses} (no version)')
     if name == 'actions/checkout':
-        if str(with_.get('submodules', 'false')).lower() not in ('false', ''):
-            raise Unsupported('unsupported_checkout:submodules')
+        if '${{' in str(with_.get('submodules', '')):
+            raise Unsupported(f'unsupported_checkout:submodules {with_["submodules"]}')
         if with_.get('repository') not in (None, '', ctx['github']['repository'], '${{ github.repository }}'):
             raise Unsupported(f'unsupported_checkout:repository {with_["repository"]}')
         ref = expr.interpolate(str(with_.get('ref', '')), {'github': ctx['github']})
         if ref not in ('', ctx['github']['sha'], ctx['github']['ref_name'], ctx['github']['ref']):
             raise Unsupported(f'unsupported_checkout:ref {ref}')
         out.update(kind='checkout', path=with_.get('path') or '', decision='clean clone of the run commit from the bundle')
+        wanted = submodules.mode(with_.get('submodules'))
+        if wanted:
+            out.update(submodules=wanted, fetch_depth=submodules.depth(with_.get('fetch-depth')))
+            out['decision'] += f', and its submodules{" and theirs" if wanted == "recursive" else ""} at the commits it pins'
     elif name in SETUP:
         tool, key = SETUP[name]
         if any(str(k).endswith('-file') and not (tool == 'uv' and k == 'manifest-file') for k in with_):
@@ -466,6 +479,23 @@ def note_checkout(ctx, planned, condition):
     """Remember where a planned step puts the repository's files, for the steps after it."""
     if planned['kind'] == 'checkout':
         ctx['checkouts'].append({'path': str(planned.get('path') or ''), 'if': condition})
+
+
+def checkout_submodules(steps):
+    """{'submodules', 'fetch_depth'} that a job's checkout steps ask for, or None. For a job whose steps
+    easyci.yml replaces; an expression counts as recursive."""
+    found = []
+    for step in steps if isinstance(steps, list) else []:
+        with_ = step.get('with') if isinstance(step, dict) else None
+        if isinstance(with_, dict) and str(step.get('uses', '')).partition('@')[0] == 'actions/checkout':
+            wanted = 'recursive' if '${{' in str(with_.get('submodules', '')) else submodules.mode(with_.get('submodules'))
+            if wanted:
+                found.append((wanted, submodules.depth(with_.get('fetch-depth'))))
+    if not found:
+        return None
+    depths = [number_ for _, number_ in found]
+    return {'submodules': 'recursive' if any(w == 'recursive' for w, _ in found) else 'true',
+            'fetch_depth': 0 if 0 in depths else max(depths)}
 
 
 def planned_toolchains(steps, policy, condition=None):
@@ -725,6 +755,9 @@ def plan_job(wf_path, wf, jid, job, jcfg, cfg, inp, gh, matrix=None, strategy=No
                          'kind': 'run', 'run': out['command'], 'shell': 'bash',
                          'decision': 'easyci.yml command replaces every workflow step'}]
         notes.append('steps replaced by easyci.yml command; uses: not evaluated')
+        asked = checkout_submodules(job.get('steps'))
+        if asked:  # the command's workspace gets what the workflow's own checkout would put there
+            out['checkout'] = asked
         add_setup_step(out, jcfg)
         return out
     for key in sorted(set(job) - JOB_SUPPORTED):

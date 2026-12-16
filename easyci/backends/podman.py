@@ -13,7 +13,7 @@ import posixpath
 import re
 import shlex
 
-from easyci.backends.wsl import Wsl, to_linux, wsl_run
+from easyci.backends.wsl import Wsl, shell_words, to_linux, wsl_run
 
 HEALTH = re.compile(r'--(health-cmd|health-interval|health-timeout|health-retries|health-start-period)[ =]'
                     r'(?:"([^"]*)"|\'([^\']*)\'|(\S+))')
@@ -182,7 +182,9 @@ class Podman(Wsl):
             run = ("sh -c '" + prepend + "if command -v bash >/dev/null 2>&1; then "
                    "exec bash --noprofile --norc -eo pipefail \"$0\"; else exec sh -e \"$0\"; fi' " + script_path)
         else:
-            run = "sh -c '" + prepend + "exec sh -e \"$0\"' " + script_path
+            path = to_linux(f'{job_dir}/steps/{index}.sh')
+            words = shell_words(shell, self.script_link(job_dir, index) if ' ' in path and '{0}' in shell else path)
+            run = "sh -c '" + prepend + "exec \"$0\" \"$@\"' " + ' '.join(map(shlex.quote, words))
         wrapped = f'exec podman exec -i {exec_env} -w {shlex.quote(cwd)} {self.container} {run}'
         # The wrapper itself runs in the distro: give it a folder that exists there (the job folder).
         # The step's working directory, which may exist only in the image, is applied by `podman exec -w`.

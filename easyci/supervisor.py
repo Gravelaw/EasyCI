@@ -19,7 +19,7 @@ import types
 import urllib.parse
 import xml.sax.saxutils
 
-from easyci import backends, expr, github, launch, snapshot, store, workflow
+from easyci import backends, expr, github, launch, snapshot, store, submodules, workflow
 from easyci.actions import composite, plan as action_plan, protocol
 
 PATH_SEP = {True: ':', False: os.pathsep}  # wsl: Linux PATH; native: Windows PATH
@@ -302,8 +302,9 @@ class Supervisor:
             raise Cancelled from None
         links = snapshot.links_in_tree(repo, commit)
         if links:
-            self.fail_all('unsupported', f'unsupported_tree:symlink or submodule {links[0]}')
+            self.fail_all('unsupported', f'unsupported_tree:symlink {links[0]}')
             raise Cancelled
+        self.prepare_submodules()
         tools = {}
         for job in self.plan['jobs']:
             if job['skip'] or job['unsupported']:
@@ -325,6 +326,59 @@ class Supervisor:
                 self.probes[backend_id] = {'error': str(error)}
             self.run['toolchains'][backend_id] = self.probes[backend_id]
         self.save()
+
+    def prepare_submodules(self):
+        """Fetch what the planned checkouts ask for before any job starts. A failure is only raised by
+        the checkout step that needs them, so other jobs still run."""
+        for job in self.plan['jobs']:
+            if job['skip'] or job['unsupported']:
+                continue
+            for step in [job.get('checkout') or {}, *action_plan.nested(job['steps'])]:
+                if step.get('submodules'):
+                    try:
+                        self.submodules(step)
+                    except submodules.SubmoduleError as error:
+                        self.log(f'{self.run_id}: {error}')
+
+    def submodules(self, step):
+        """The submodules a checkout step asks for (submodules.gather), fetched once per run."""
+        key = step['submodules'] == 'recursive', int(step.get('fetch_depth', 1))
+        known = self.__dict__.setdefault('_submodules', {})
+        if key not in known:
+            def stop():
+                if self.cancelled():
+                    raise Cancelled
+            self.beat['step'] = 'submodules'
+            try:
+                known[key] = submodules.gather(self.request['repo'], self.run['commit'], *key, stop)
+            except submodules.SubmoduleError as error:
+                known[key] = error
+            else:
+                records = self.run.setdefault('submodules', [])
+                for path, module in submodules.flat(known[key]):
+                    record = {'path': path, **{k: module[k] for k in ('url', 'commit', 'sha256', 'fetch_depth')}}
+                    if record not in records:
+                        records.append(record)
+                self.save()
+        if isinstance(known[key], Exception):
+            raise known[key]
+        return known[key]
+
+    def place_submodules(self, step, backend, target, is_linux):
+        """Put the submodules a checkout asks for into the clone at `target`."""
+        repo, commit = self.request['repo'], self.run['commit']
+        if getattr(self, '_has_submodules', None) is None:
+            self._has_submodules = bool(submodules.listed(repo, commit))
+        if self._has_submodules:  # so that `git submodule update` in a `run:` step finds relative URLs
+            backend.set_origin(target, submodules.base_url(repo))
+        if not step.get('submodules'):
+            return
+        modules = self.submodules(step)
+        backend.checkout_submodules(target, modules)
+        for place, module in submodules.flat(modules):
+            self.marker(f'submodule {place} at {module["commit"]} ({module["url"]})')
+            if module['symlinks'] and not is_linux:
+                self.marker(f'submodule {place} has {module["symlinks"]} symbolic link(s), which are text files here')
 
     def fail_all(self, state, reason):
         for job in self.run['jobs']:
@@ -438,9 +492,15 @@ class Supervisor:
             if job['command']:
                 self.marker('cloning the run commit into a clean workspace')
                 backend.checkout(ws, self.rd / 'source.bundle', self.run['commit'], self.run['tree'], self.origin_refs())
+                self.place_submodules(job.get('checkout') or {}, backend, ws, backends.is_linux(job['backend']))
             else:
                 backend.mkdirs(ws)
             outcome = self.run_steps(job, jr, backend, ws, job_dir, needs, deadline, steps_record)
+        except submodules.SubmoduleError as error:  # for a job with its own `command:`
+            self.marker(str(error))
+            outcome = 'failed', error.reason
+        except Cancelled:
+            outcome = 'cancelled', 'cancelled'
         except Exception as error:  # noqa: BLE001 - becomes a job failure with a reason
             self.log(f'{self.run_id}: job {jid} error {traceback.format_exc()}')
             self.marker(f'EasyCI error: {error}')
@@ -793,6 +853,13 @@ class Supervisor:
             backend.checkout(target, self.rd / 'source.bundle', self.run['commit'], self.run['tree'], self.origin_refs())
             jc.checkouts.append({'path': path, 'if': None})
             self.marker(f'checked out {self.run["commit"]} (tree {self.run["tree"]})')
+            try:
+                self.place_submodules(step, backend, target, jc.is_linux)
+            except submodules.SubmoduleError as error:  # GitHub might have them, so never a pass
+                self.annotate('failure', str(error))
+                return False, {'terminal': error.reason}
+            except Cancelled:
+                return False, {'outcome': 'cancelled'}
             return True, {}
         if kind == 'toolchain':
             entry, checked = None, False
