@@ -160,11 +160,16 @@ class Native:
     def exists(self, path):
         return pathlib.Path(path).is_dir()
 
-    def start(self, shell, body, env, cwd, job_dir, index):
+    def start_action(self, words, own_env, env, cwd, job_dir, index):
+        """Start an action's program. `own_env` (INPUT_*, STATE_*) may have names a shell cannot export."""
+        return self.start(None, None, {**env, **own_env}, cwd, job_dir, index, words)
+
+    def start(self, shell, body, env, cwd, job_dir, index, words=None):
         steps = pathlib.Path(job_dir) / 'steps'
         steps.mkdir(parents=True, exist_ok=True)
-        path = steps / f'{index}{EXT.get(shell.split()[0], "")}'
-        path.write_bytes(script_text(shell, body).encode('utf-8'))
+        if not words:
+            path = steps / f'{index}{EXT.get(shell.split()[0], "")}'
+            path.write_bytes(script_text(shell, body).encode('utf-8'))
         full_env = {**host_env(), **env}
         if env.get('EASYCI_PATH_PREPEND'):  # $GITHUB_PATH additions of earlier steps
             full_env['PATH'] = os.pathsep.join([*map(windows_path, env['EASYCI_PATH_PREPEND'].split(os.pathsep)),
@@ -173,7 +178,8 @@ class Native:
             self.winjob = WinJob()
         job = getattr(self, 'winjob', None)
         kwargs = {'start_new_session': True} if os.name != 'nt' else {'creationflags': NO_WINDOW | 0x4}  # SUSPENDED
-        command = custom_command(shell, path, full_env.get('PATH')) if '{0}' in shell else shell_command(shell, path)
+        command = words or (custom_command(shell, path, full_env.get('PATH')) if '{0}' in shell else
+                            shell_command(shell, path))
         popen = subprocess.Popen(command, cwd=cwd, env=full_env, stdin=subprocess.DEVNULL,
                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, close_fds=True, **kwargs)
         if job and not job.adopt(popen):

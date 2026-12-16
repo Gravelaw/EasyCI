@@ -73,8 +73,9 @@ JuliaFlow PRs #65, #64 and #63 ran back to back without anyone watching, and eac
 - **Process-based services only on `wsl`.** PostgreSQL is the only built-in service; anything else
   needs the Podman backend. Podman volumes, registry credentials and extra container options are
   reported unsupported.
-- **JavaScript and Docker actions.** Actions other than composite ones, checkout, the setup actions for Node,
-  Python, Julia, Java, Go and uv, cache, and upload/download-artifact are not run yet. A job that needs one must replace it with `command:`, `skip_steps` or a `run:` step.
+- **Docker actions and GitHub's services.** Docker actions are not run yet, and JavaScript actions have no
+  cache or artifact service of GitHub's to talk to. A job that needs one must replace it with `command:`,
+  `skip_steps` or a `run:` step.
 - **Memory on small WSL VMs.** The WSL VM is shared by every distro. Heavy jobs may need what the
   project's own runner gives them (JuliaFlow: a heap-size hint and temporary swap, through
   `setup:`/`cleanup:`).

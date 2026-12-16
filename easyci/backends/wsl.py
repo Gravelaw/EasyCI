@@ -189,7 +189,13 @@ class Wsl:
         job_dir = pathlib.Path(job_dir)
         return f'{self.home()}/.easyci/work/{job_dir.parents[1].name}/.steps-{job_dir.name}/{index}.sh'
 
-    def start(self, shell, body, env, cwd, job_dir, index, command=None):
+    def start_action(self, words, own_env, env, cwd, job_dir, index):
+        """Start an action's program. `own_env` (INPUT_*, STATE_*) goes through `env` in the wrapper: a shell
+        cannot export names with a hyphen, and Windows would mix up names that differ only in case."""
+        words = ['env', *(f'{k}={v}' for k, v in own_env.items()), *words]
+        return self.start('bash', '', env, cwd, job_dir, index, words=words)
+
+    def start(self, shell, body, env, cwd, job_dir, index, command=None, words=None):
         steps = pathlib.Path(job_dir) / 'steps'
         steps.mkdir(parents=True, exist_ok=True)
         script, wrapper, pgid = steps / f'{index}.sh', steps / f'{index}.wrap.sh', steps / f'{index}.pgid'
@@ -198,7 +204,7 @@ class Wsl:
         if ' ' in path and '{0}' in shell:
             path = self.script_link(job_dir, index)
             link = f'ln -sfn {q(to_linux(steps))} {q(path.rpartition("/")[0])}\n'
-        last = command or 'exec ' + ' '.join(q(word) for word in shell_words(shell, path))
+        last = command or 'exec ' + ' '.join(q(word) for word in words or shell_words(shell, path))
         wrapper.write_bytes((f'echo $$ > {q(to_linux(pgid))}\n{link}cd {q(cwd)} || exit 1\n'
                              '[ -n "${EASYCI_PATH_PREPEND:-}" ] && export PATH="$EASYCI_PATH_PREPEND:$PATH"\n'
                              f'{last}\n').encode('utf-8'))

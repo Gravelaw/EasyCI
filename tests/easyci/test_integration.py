@@ -5,6 +5,7 @@ GitHub status unless EASYCI_TEST_GH_REPO names a repository you own (owner/repo)
 """
 import json
 import os
+import re
 import time
 import unittest
 import unittest.mock
@@ -73,6 +74,7 @@ class RealHost(EasyCITest):
 
 
 PODMAN = os.environ.get('EASYCI_TEST_PODMAN_DISTRO')
+GLIBC_IMAGE = os.environ.get('EASYCI_TEST_GLIBC_IMAGE', 'docker.io/library/debian:13-slim')
 
 
 COMPOSITE_USES = """\
@@ -98,6 +100,49 @@ runs:
     - {shell: sh, run: 'echo "LAST=${{ inputs.who }}" >> "$GITHUB_ENV"'}
     - {shell: 'sh -c "sh -e {0}"', run: 'echo custom-shell; echo "::notice::from ${{ inputs.who }}"'}
 """
+
+
+JS_USES = """\
+on: push
+jobs:
+  j:
+    runs-on: ubuntu-latest
+%s    steps:
+      - uses: acme/tools/js@v1
+        id: a
+        with: {who: "it's $HOME \\"q\\"\\nline two ü", with-hyphen: h}
+        env: {OWN: own}
+      - run: test "${{ steps.a.outputs.o }}" = done && test "$EXPORTED" = yes
+"""
+JS_ACTION = "inputs: {who: {}, with-hyphen: {}}\nruns: {using: node24, pre: p.js, main: p.js, post: p.js}\n"
+JS_SCRIPT = """\
+const fs = require('fs'), e = process.env;
+console.log(JSON.stringify(['ran', e.INPUT_WHO, e['INPUT_WITH-HYPHEN'], e.STATE_count || '0', e.OWN, process.version.split('.')[0]]));
+fs.appendFileSync(e.GITHUB_STATE, `count=${Number(e.STATE_count || 0) + 1}\\n`);
+fs.appendFileSync(e.GITHUB_OUTPUT, 'o=done\\n'); fs.appendFileSync(e.GITHUB_ENV, 'EXPORTED=yes\\n');
+"""
+
+
+def run_javascript(test, backend, container='', config=''):
+    """The three phases of a JavaScript action, with inputs a shell would spoil. Returns (state, reason, log)."""
+    for name, text in {'js/action.yml': JS_ACTION, 'js/p.js': JS_SCRIPT}.items():
+        target = test.tmp / 'actions' / 'acme' / 'tools' / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(text.encode())
+    with unittest.mock.patch.dict(os.environ, FAKE_GH_ACTIONS=str(test.tmp / 'actions')):
+        repo = test.make_repo(JS_USES % container, {'easyci.yml': config} if config else {}, name='js' + re.sub(r'\W+', '-', container))
+        code, doc, _ = test.call('run', '--repo', repo, '--no-report', *backend)
+        test.assertEqual(code, 0, doc)
+        _, data = test.wait(doc['data']['run_id'], timeout=600)
+    log = (store.find_run(doc['data']['run_id']) / 'jobs/j/log.txt')
+    return data['state'], data['jobs'][0].get('reason'), log.read_text(encoding='utf-8') if log.exists() else ''
+
+
+def expected_javascript(test, result):
+    state, reason, log = result
+    test.assertEqual(state, 'passed', f'{reason}\n{log}')
+    seen = [json.loads(line) for line in log.splitlines() if line.startswith('["ran"')]
+    test.assertEqual(seen, [['ran', 'it\'s $HOME "q"\nline two ü', 'h', str(n), 'own', 'v24'] for n in range(3)])
 
 
 def run_composites(test, backend, container='', config=''):
@@ -183,6 +228,13 @@ jobs:
     def test_a_home_folder_with_a_space(self):
         with unittest.mock.patch.dict(os.environ, EASYCI_HOME=str(self.tmp / 'John Smith')):
             run_composites(self, (), '    container: docker.io/library/alpine:3.20\n', f'container_backend: podman:{PODMAN}\n')
+
+    def test_javascript_action_in_a_job_container(self):
+        config = f'container_backend: podman:{PODMAN}\n'
+        expected_javascript(self, run_javascript(self, (), f'    container: {GLIBC_IMAGE}\n', config))
+        state, reason, log = run_javascript(self, (), '    container: docker.io/library/alpine:3.20\n', config)
+        self.assertEqual((state, reason), ('failed', f'action_node_missing:podman:{PODMAN}'), log)
+        self.assertIn('cannot run Node.js 24', log)
 
     def containers(self, run_id):
         from easyci.backends import wsl
@@ -323,6 +375,9 @@ class RealWsl(EasyCITest):
     def test_a_home_folder_with_a_space(self):
         with unittest.mock.patch.dict(os.environ, EASYCI_HOME=str(self.tmp / 'John Smith')):
             run_composites(self, ('--backend', self.backend))
+
+    def test_javascript_action(self):
+        expected_javascript(self, run_javascript(self, ('--backend', self.backend)))
 
     def test_a_pseudo_terminal_shell(self):  # numpy's meson_actions
         shell = '\'script -q -e -c "bash --noprofile --norc -eo pipefail {0}"\''
