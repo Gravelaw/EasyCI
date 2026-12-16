@@ -6,6 +6,7 @@ returns 0 immediately, which would report every step as passed before it ran.
 Environment crosses via WSLENV (values never touch disk); the workspace lives under
 ~/.easyci/work/<run-id>/<job> inside the distro; kill is by process group.
 """
+import base64
 import os
 import pathlib
 import re
@@ -190,12 +191,21 @@ class Wsl:
         return f'{self.home()}/.easyci/work/{job_dir.parents[1].name}/.steps-{job_dir.name}/{index}.sh'
 
     def start_action(self, words, own_env, env, cwd, job_dir, index):
-        """Start an action's program. `own_env` (INPUT_*, STATE_*) goes through `env` in the wrapper: a shell
-        cannot export names with a hyphen, and Windows would mix up names that differ only in case."""
-        words = ['env', *(f'{k}={v}' for k, v in own_env.items()), *words]
-        return self.start('bash', '', env, cwd, job_dir, index, words=words)
+        """Start an action's program. `own_env` (INPUT_*, STATE_*) has names a shell cannot export and Windows
+        would mix up (they may differ only in case), and values that may be secret and so must not be
+        written to the wrapper. They travel in base64, in variables that hold a part each."""
+        coded = base64.b64encode(b''.join(f'{k}={v}'.encode() + b'\0' for k, v in own_env.items())).decode()
+        parts = {f'EASYCI_OWN_{n}': coded[at:at + 30000] for n, at in enumerate(range(0, len(coded), 30000))}
+        return self.start('bash', '', env, cwd, job_dir, index, words=words, parts=parts)
 
-    def start(self, shell, body, env, cwd, job_dir, index, command=None, words=None):
+    @staticmethod
+    def unpack_own(parts):
+        """Bash lines that put the variables of start_action into the array `own`."""
+        return ('own=()\nwhile IFS= read -r -d "" item; do own+=("$item"); done < <(printf %s "'
+                + ''.join(f'${{{name}}}' for name in parts) + '" | base64 -d)\n'
+                + ''.join(f'unset {name}\n' for name in parts))
+
+    def start(self, shell, body, env, cwd, job_dir, index, command=None, words=None, parts=None):
         steps = pathlib.Path(job_dir) / 'steps'
         steps.mkdir(parents=True, exist_ok=True)
         script, wrapper, pgid = steps / f'{index}.sh', steps / f'{index}.wrap.sh', steps / f'{index}.pgid'
@@ -205,6 +215,9 @@ class Wsl:
             path = self.script_link(job_dir, index)
             link = f'ln -sfn {q(to_linux(steps))} {q(path.rpartition("/")[0])}\n'
         last = command or 'exec ' + ' '.join(q(word) for word in words or shell_words(shell, path))
+        if parts is not None and not command:
+            last = self.unpack_own(parts) + 'exec env "${own[@]}" ' + ' '.join(map(q, words))
+        env = {**env, **(parts or {})}
         wrapper.write_bytes((f'echo $$ > {q(to_linux(pgid))}\n{link}cd {q(cwd)} || exit 1\n'
                              '[ -n "${EASYCI_PATH_PREPEND:-}" ] && export PATH="$EASYCI_PATH_PREPEND:$PATH"\n'
                              f'{last}\n').encode('utf-8'))

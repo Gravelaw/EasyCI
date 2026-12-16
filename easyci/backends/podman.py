@@ -173,9 +173,9 @@ class Podman(Wsl):
             pass
         return out
 
-    def start(self, shell, body, env, cwd, job_dir, index, command=None, words=None):
+    def start(self, shell, body, env, cwd, job_dir, index, command=None, words=None, parts=None):
         if not self.container:
-            return super().start(shell, body, env, cwd, job_dir, index, command=command, words=words)
+            return super().start(shell, body, env, cwd, job_dir, index, command=command, words=words, parts=parts)
         # Inside the job container: the same wrapper, but the script runs via `podman exec`.
         names = sorted(k for k in env if re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', k))
         exec_env = ' '.join(f'-e {k}' for k in names)
@@ -188,11 +188,15 @@ class Podman(Wsl):
         else:
             path = to_linux(f'{job_dir}/steps/{index}.sh')
             words = words or shell_words(shell, self.script_link(job_dir, index) if ' ' in path and '{0}' in shell else path)
-            run = "sh -c '" + prepend + "exec \"$0\" \"$@\"' " + ' '.join(map(shlex.quote, words))
+            # An action's variables go to `env` as arguments: some shells drop names with a hyphen.
+            own = '' if parts is None else 'env "${own[@]}" '
+            run = "sh -c '" + prepend + "exec \"$0\" \"$@\"' " + own + ' '.join(map(shlex.quote, words))
         wrapped = f'exec podman exec -i {exec_env} -w {shlex.quote(cwd)} {self.container} {run}'
+        if parts is not None:
+            wrapped = self.unpack_own(parts) + wrapped
         # The wrapper itself runs in the distro: give it a folder that exists there (the job folder).
         # The step's working directory, which may exist only in the image, is applied by `podman exec -w`.
-        return super().start(shell, body, env, to_linux(str(job_dir)), job_dir, index, command=wrapped)
+        return super().start(shell, body, env, to_linux(str(job_dir)), job_dir, index, command=wrapped, parts=parts)
 
     def kill(self, proc):
         if self.container:  # stop everything the step started inside the container, but keep the

@@ -141,6 +141,43 @@ class Running(JsTest):
         self.assertEqual(data['state'], 'passed', log)
         self.assertEqual(len(self.phases(log)), 3)
 
+    def test_conditions_see_the_steps_own_env(self):
+        self.js('a', 'main', 'post', extra="  post-if: env.KEEP == 'true'\n")
+        data, log, _ = self.go("      - {uses: acme/tools/a@v1, env: {KEEP: 'true'}, with: {name: a, fail: post}}\n"
+                               '      - {uses: acme/tools/a@v1, with: {name: b, fail: post}}\n')
+        self.assertEqual((data['state'], data['jobs'][0]['failed_step']['index']), ('failed', 'post-1'), log)
+        self.assertEqual(self.phases(log)[2:], ['post a [main=a]'])
+
+    def test_no_post_without_an_earlier_phase(self):
+        self.js('a', 'main', 'post')
+        self.js('never', 'pre', 'main', 'post', extra="  pre-if: runner.os == 'Plan9'\n")
+        data, log, _ = self.go('      - {uses: acme/tools/a@v1, with: {name: a}}\n'
+                               '      - {uses: acme/tools/never@v1, with: {name: n}}\n'
+                               '      - {uses: acme/tools/never@v1, if: false, with: {name: skipped}}\n')
+        self.assertEqual(data['state'], 'passed', log)
+        # a skipped `pre` does not give the action an earlier turn either
+        self.assertEqual(self.phases(log), ['main a []', 'main n []', 'post n [main=n]', 'post a [main=a]'])
+
+    def test_a_composite_action_is_worked_out_again_in_each_phase(self):
+        self.js('js', 'pre', 'main', 'post')
+        self.remote('outer/action.yml', "inputs: {who: {}, st: {default: '${{ job.status }}'}}\nruns:\n  using: composite\n"
+                    "  steps:\n    - {uses: $/js, with: {name: '${{ inputs.who }}-${{ inputs.st }}'}}\n")
+        steps = ("      - {uses: acme/tools/outer@v1, timeout-minutes: 0.05, with: {who: '${{ env.V }}'}}\n"
+                 '      - run: sleep 4; exit 1\n')
+        repo = self.make_repo(f'on: push\njobs:\n  j:\n    runs-on: ubuntu-latest\n    env: {{V: jobval}}\n    steps:\n{steps}')
+        run = self.start(repo, '--no-report')
+        _, data = self.wait(run['run_id'])
+        log = (self.run_dir(run['run_id']) / 'jobs' / 'j' / 'log.txt').read_text(encoding='utf-8')
+        self.assertEqual([line.split(' [')[0] for line in self.phases(log)],
+                         ['pre jobval-success', 'main jobval-success', 'post jobval-failure'], log)
+        self.assertNotIn('exceeded its timeout', log)  # `post` has a limit of its own
+
+    def test_github_script_can_be_planned(self):
+        self.remote('a/action.yml', "inputs: {debug: {default: \"${{ runner.debug == '1' }}\"}}\nruns: {using: node24, main: m.js}\n")
+        self.remote('a/m.js', "console.log('debug=' + process.env.INPUT_DEBUG)\n")
+        data, log, _ = self.go('      - uses: acme/tools/a@v1\n')
+        self.assertIn('\ndebug=false\n', log)
+
     def test_inside_composite_actions(self):
         self.js('js', 'pre', 'main', 'post')
         self.remote('outer/action.yml', "inputs: {who: {}}\noutputs: {o: {value: '${{ steps.in.outputs.out }}'}}\nruns:\n"

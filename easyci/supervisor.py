@@ -687,9 +687,10 @@ class Supervisor:
         actions inside it, in order."""
         if step['kind'] not in ('composite', 'javascript') or not action_plan.has_phase(step, 'pre'):
             return None
-        self.note_post(jc, frame, step)
         if step['kind'] == 'javascript':
             return self.run_phase(jc, top, frame, step, 'pre')
+        self.note_post(jc, frame, step)
+        self.refresh(jc, top, frame, step)
         try:
             folder, planned = self.load_action(jc, frame, step, {})
         except composite.ActionError as error:
@@ -702,8 +703,8 @@ class Supervisor:
         return None
 
     def note_post(self, jc, frame, step):
-        """Remember, the first time a phase of a step runs, that it may have a `post`: they run in the
-        opposite order. One inside a composite action runs in that action's turn."""
+        """Remember, the first time a phase of a step really starts, that it may have a `post`: they run in
+        the opposite order. One inside a composite action runs in that action's turn."""
         if step['index'] not in jc.with_post:
             jc.with_post.add(step['index'])
             if frame.depth == 0:
@@ -715,12 +716,24 @@ class Supervisor:
             return None
         if planned['kind'] == 'javascript':
             return self.run_phase(jc, top, frame, step, 'post') if 'post' in planned['runs'] else None
-        inner = jc.inner.get(step['index'])
-        for nested in reversed(inner.steps if inner else []):
+        # Inputs and `env:` may read what has changed since, such as job.status; the action's own `steps` stay.
+        self.refresh(jc, top, frame, step)
+        before, inner = jc.inner.get(step['index']), self.inner_frame(jc, frame, step, folder, planned)
+        if before:
+            inner.ctx['steps'] = before.ctx['steps']
+        for nested in reversed(inner.steps):
             ended = self.run_post(jc, top, inner, nested) if nested['index'] in jc.with_post else None
             if ended:
                 return ended
         return None
+
+    def refresh(self, jc, top, frame, step):
+        """Bring a frame's contexts up to date for a `pre` or `post` of one of its steps."""
+        jc.job_status = top.status
+        names = dict(zip((str(s['index']) for s in top.steps), protocol.action_names(top.steps)))
+        frame.ctx.update(status=top.status, env={**jc.job_env, **jc.extra_env, **frame.over},
+                         job={**frame.ctx['job'], 'status': top.status},
+                         github={**frame.ctx['github'], 'action': names[str(step['index']).partition('.')[0]]})
 
     def phase_error(self, top, step, error):
         for message in error.messages:
@@ -736,12 +749,8 @@ class Supervisor:
         index, jr = f'{phase}-{step["index"]}', jc.jr
         if self.cancelled():
             return 'cancelled', 'cancelled'
-        jc.job_status = top.status
+        self.refresh(jc, top, frame, step)
         ctx = frame.ctx
-        ctx.update(status=top.status, env={**jc.job_env, **jc.extra_env, **frame.over},
-                   job={**ctx['job'], 'status': top.status})
-        names = dict(zip((str(s['index']) for s in top.steps), protocol.action_names(top.steps)))
-        ctx['github'] = {**ctx['github'], 'action': names[str(step['index']).partition('.')[0]]}
         try:
             folder, planned = jc.loaded.get(step['index']) or self.load_action(jc, frame, step, {})
         except composite.ActionError as error:
@@ -750,10 +759,13 @@ class Supervisor:
         rec = {'index': index, 'name': self.mask(f'{phase.title()} {expr.to_str(expr.interpolate(step["name"], ctx))}'),
                'kind': 'javascript', 'started_at': store.iso()}
         top.record.append(rec)
-        # Unlike a step's `if:`, these have no success() of their own; the default is always().
-        if not expr.truthy(expr.evaluate(expr.parse_condition(planned['runs'].get(f'{phase}-if', 'always()')), ctx)):
+        # Unlike a step's `if:`, these have no success() of their own; the default is always(). Like it,
+        # they see the step's own `env:`.
+        cond_ctx = {**ctx, 'env': {**ctx['env'], **expr.interpolate(step.get('env') or {}, ctx)}}
+        if not expr.truthy(expr.evaluate(expr.parse_condition(planned['runs'].get(f'{phase}-if', 'always()')), cond_ctx)):
             rec['outcome'] = rec['conclusion'] = 'skipped'
             return None
+        self.note_post(jc, frame, step)
         jr.update(current_step_name=rec['name'])
         self.save()
         self.marker(f'step {index}: {rec["name"]}')

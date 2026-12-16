@@ -110,14 +110,16 @@ jobs:
 %s    steps:
       - uses: acme/tools/js@v1
         id: a
-        with: {who: "it's $HOME \\"q\\"\\nline two ü", with-hyphen: h}
+        with: {who: "it's $HOME \\"q\\"\\nline two ü", with-hyphen: h, long: LONG}
         env: {OWN: own}
       - run: test "${{ steps.a.outputs.o }}" = done && test "$EXPORTED" = yes
 """
-JS_ACTION = "inputs: {who: {}, with-hyphen: {}}\nruns: {using: node24, pre: p.js, main: p.js, post: p.js}\n"
+JS_ACTION = "inputs: {who: {}, with-hyphen: {}, long: {}}\nruns: {using: node24, pre: p.js, main: p.js, post: p.js}\n"
+# The last input is bigger than one Windows variable can be.
 JS_SCRIPT = """\
 const fs = require('fs'), e = process.env;
-console.log(JSON.stringify(['ran', e.INPUT_WHO, e['INPUT_WITH-HYPHEN'], e.STATE_count || '0', e.OWN, process.version.split('.')[0]]));
+console.log(JSON.stringify(['ran', e.INPUT_WHO, e['INPUT_WITH-HYPHEN'], e.STATE_count || '0', e.OWN, process.version.split('.')[0],
+    e.INPUT_LONG.length, Object.keys(e).filter(k => k.startsWith('EASYCI_OWN')).length]));
 fs.appendFileSync(e.GITHUB_STATE, `count=${Number(e.STATE_count || 0) + 1}\\n`);
 fs.appendFileSync(e.GITHUB_OUTPUT, 'o=done\\n'); fs.appendFileSync(e.GITHUB_ENV, 'EXPORTED=yes\\n');
 """
@@ -130,7 +132,7 @@ def run_javascript(test, backend, container='', config=''):
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(text.encode())
     with unittest.mock.patch.dict(os.environ, FAKE_GH_ACTIONS=str(test.tmp / 'actions')):
-        repo = test.make_repo(JS_USES % container, {'easyci.yml': config} if config else {}, name='js' + re.sub(r'\W+', '-', container))
+        repo = test.make_repo((JS_USES % container).replace('LONG', 'x' * 90000), {'easyci.yml': config} if config else {}, name='js' + re.sub(r'\W+', '-', container))
         code, doc, _ = test.call('run', '--repo', repo, '--no-report', *backend)
         test.assertEqual(code, 0, doc)
         _, data = test.wait(doc['data']['run_id'], timeout=600)
@@ -142,7 +144,9 @@ def expected_javascript(test, result):
     state, reason, log = result
     test.assertEqual(state, 'passed', f'{reason}\n{log}')
     seen = [json.loads(line) for line in log.splitlines() if line.startswith('["ran"')]
-    test.assertEqual(seen, [['ran', 'it\'s $HOME "q"\nline two ü', 'h', str(n), 'own', 'v24'] for n in range(3)])
+    test.assertEqual(seen, [['ran', 'it\'s $HOME "q"\nline two ü', 'h', str(n), 'own', 'v24', 90000, 0] for n in range(3)])
+    test.assertFalse([p for p in store.home().rglob('*.wrap.sh') if 'line two' in p.read_text(encoding='utf-8')],
+                     'an input was written to a wrapper script')
 
 
 def run_composites(test, backend, container='', config=''):
