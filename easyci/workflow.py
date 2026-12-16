@@ -32,6 +32,7 @@ JOB_SUPPORTED = {'name', 'needs', 'if', 'runs-on', 'steps', 'env', 'defaults', '
                  'container', 'services'} | JOB_IGNORED
 STEP_KEYS = {'name', 'id', 'if', 'run', 'uses', 'with', 'env', 'shell', 'working-directory', 'continue-on-error',
              'timeout-minutes'}
+COMPOSITE_STEP_KEYS = STEP_KEYS - {'timeout-minutes'}  # what GitHub allows in a composite action's steps
 SETUP = {'actions/setup-node': ('node', 'node-version'), 'actions/setup-python': ('python', 'python-version'),
          'julia-actions/setup-julia': ('julia', 'version'), 'actions/setup-java': ('java', 'java-version'),
          'actions/setup-go': ('go', 'go-version'), 'astral-sh/setup-uv': ('uv', 'version')}
@@ -369,16 +370,19 @@ def uv_required_version(with_, ctx):
 
 def plan_step(index, step, ctx):
     """Map one workflow step; raise Unsupported with a precise reason."""
-    unknown = set(step) - STEP_KEYS
+    unknown = set(step) - (COMPOSITE_STEP_KEYS if ctx.get('composite') else STEP_KEYS)
     if unknown:
-        raise Unsupported(f'unsupported_step_key:{sorted(unknown)[0]}')
+        raise Unsupported(f'unsupported_step_key:{sorted(unknown, key=str)[0]}')
+    if step.get('with') is not None and not isinstance(step['with'], dict):
+        raise Unsupported(f'unsupported_expression:step with as one expression ({str(step["with"])[:60]})')
     if step.get('env') is not None and not isinstance(step['env'], dict):
         raise Unsupported(f'unsupported_expression:step env as one expression ({str(step["env"])[:60]})')
-    extra = ('inputs',) if ctx.get('composite') else ()  # a composite action's steps read its inputs
+    # A composite action's steps read its inputs, and cannot read the calling job's `needs`.
+    extra, without = (('inputs',), ('needs',)) if ctx.get('composite') else ((), ())
     for key in ('name', 'run', 'env', 'with', 'working-directory'):
-        expr.check_template(step.get(key), extra)
+        expr.check_template(step.get(key), extra, without)
     if 'if' in step:
-        expr.parse_condition(step['if'], extra)
+        expr.parse_condition(step['if'], extra, without)
     out = {'index': index, 'name': step_name(step), 'id': step.get('id'), 'if': step.get('if'),
            'env': {k: expr.to_str(v) for k, v in (step.get('env') or {}).items()},
            'continue_on_error': step.get('continue-on-error', False),

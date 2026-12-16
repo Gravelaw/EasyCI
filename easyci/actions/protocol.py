@@ -23,9 +23,14 @@ REFUSED_ENV = {'NODE_OPTIONS'}  # the runner's own block list (RT-FILE-5)
 DEPRECATED = ('The `{command}` command is deprecated and will be disabled soon. Please upgrade to using Environment '
               'Files. For more information see: https://github.blog/changelog/'
               '2022-10-11-github-actions-deprecating-save-state-and-set-output-commands/')
+DISABLED = ('The `{command}` command is disabled. Please upgrade to using Environment Files or opt into unsecure command '
+            'execution by setting the `ACTIONS_ALLOW_UNSECURE_COMMANDS` environment variable to `true`. For more '
+            'information see: https://github.blog/changelog/'
+            '2020-10-01-github-actions-deprecating-set-env-and-add-path-commands/')
 LEVELS = {'error': 'failure', 'warning': 'warning', 'notice': 'notice'}  # command -> annotation level
 SHOWN = {'failure': 'error', 'warning': 'warning', 'notice': 'notice'}
-COMMANDS = {'add-mask', 'group', 'endgroup', 'debug', 'stop-commands', 'set-output', 'save-state', *LEVELS}
+COMMANDS = {'add-mask', 'group', 'endgroup', 'debug', 'stop-commands', 'set-output', 'save-state', 'set-env',
+            'add-path', *LEVELS}
 
 
 # ---- file commands -------------------------------------------------------------------------
@@ -148,7 +153,7 @@ def annotation(level, message, properties=None):
 
     def number(key):
         value = str(properties.get(key) or '')
-        return int(value) if value.isdigit() else None
+        return int(value) if re.fullmatch(r'[0-9]{1,9}', value) else None
     line, column = number('line'), number('col')
     return {'path': properties.get('file') or '.github', 'start_line': line, 'end_line': number('endline') or line,
             'start_column': column, 'end_column': number('endcolumn') or column, 'annotation_level': level,
@@ -160,11 +165,12 @@ class Commands:
 
     `mask(value)` and `annotate(annotation)` are called as soon as a command is read, so a mask
     applies from the next line on (RT-MASK-1). Lines after `::stop-commands::<token>` are plain
-    text until `::<token>::` (RT-CMD-1)."""
+    text until `::<token>::` (RT-CMD-1). `failed`: a command the runner refuses, which fails the step."""
 
-    def __init__(self, mask, annotate, debug=False):
-        self.mask, self.annotate, self.debug = mask, annotate, debug
-        self.outputs, self.state = {}, {}
+    def __init__(self, mask, annotate, debug=False, unsecure=False):
+        self.mask, self.annotate, self.debug, self.unsecure = mask, annotate, debug, unsecure
+        self.outputs, self.state, self.env, self.path = {}, {}, {}, []
+        self.failed = False
         self.stop_token = None
 
     def feed(self, line):
@@ -179,8 +185,8 @@ class Commands:
         if name not in COMMANDS:
             return [line]
         if name == 'stop-commands':
-            if not message:
-                return [line]
+            if not message or message.lower() in COMMANDS:  # it could never be ended, or end by accident
+                return self.refuse(line, f"Invoked ::stop-commands:: with an invalid token: '{message}'.")
             self.stop_token = message
             if len(message) > 6:  # as the runner: a short token would mask ordinary text
                 self.mask(message)
@@ -198,11 +204,24 @@ class Commands:
             return [f'##[debug]{message}'] if self.debug else []
         if name in LEVELS:
             return self.note(LEVELS[name], message, properties)
-        target = self.outputs if name == 'set-output' else self.state
+        if name in ('set-env', 'add-path') and not self.unsecure:
+            return self.refuse(line, DISABLED.format(command=name))
+        if name == 'add-path':
+            self.path.append(message)
+            return []
         if not properties.get('name'):
-            return self.note('failure', f"Required field 'name' is missing in ##[{name}] command.")
-        target[properties['name']] = message
+            return self.refuse(line, f"Required field 'name' is missing in ##[{name}] command.")
+        if name == 'set-env':
+            if properties['name'].upper() in REFUSED_ENV:
+                return self.note('failure', f"Can't update {properties['name']} environment variable using ::set-env:: command.")
+            self.env[properties['name']] = message
+            return []
+        (self.outputs if name == 'set-output' else self.state)[properties['name']] = message
         return self.note('warning', DEPRECATED.format(command=name))
+
+    def refuse(self, line, reason):
+        self.failed = True
+        return self.note('failure', f"Unable to process command '{line.strip()}' successfully.") + self.note('failure', reason)
 
     def note(self, level, message, properties=None):
         self.annotate(annotation(level, message, properties))

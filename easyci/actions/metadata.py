@@ -5,8 +5,11 @@ RT-COMP-2).
 an EasyCI unsupported reason. It does not evaluate expressions (input defaults may use them).
 """
 import pathlib
+import re
 
 import yaml
+
+from easyci import expr
 
 # GitHub's runner 2.338.2 runs actions that name node20 (and node16 or node12, treated as
 # node20) on Node 24, with this warning (recorded 2026-12-05).
@@ -15,6 +18,29 @@ NODE_VERSIONS = {'node12', 'node16', 'node20', 'node24'}
 NODE_FORCED_WARNING = ('Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to '
                        'run on Node.js 24: {actions}. For more information see: '
                        'https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/')
+
+DOCKERFILES = ('Dockerfile', 'dockerfile')  # a folder with one and no action.yml is a Docker action
+SCALAR_KEYS = ('name', 'id', 'if', 'run', 'uses', 'shell', 'working-directory', 'continue-on-error')
+
+
+class Loader(yaml.SafeLoader):
+    """YAML 1.2 plain values, as GitHub's runner reads them: `yes`, `off`, `12:30` and dates are text
+    and 0777 is 777. PyYAML alone follows YAML 1.1 (true, false, 750, a date and 511)."""
+    yaml_implicit_resolvers = {}
+
+    def whole(self, node):
+        text = self.construct_scalar(node)
+        return int(text, {'0x': 16, '0o': 8}.get(text[:2], 10))
+
+
+for _tag, _pattern, _first in (
+        ('null', r'~|null|Null|NULL|', ['~', 'n', 'N', '']),
+        ('bool', r'true|True|TRUE|false|False|FALSE', list('tTfF')),
+        ('int', r'[-+]?[0-9]+|0o[0-7]+|0x[0-9a-fA-F]+', list('-+0123456789')),
+        ('float', r'[-+]?(\.[0-9]+|[0-9]+(\.[0-9]*)?)([eE][-+]?[0-9]+)?|[-+]?\.(inf|Inf|INF)|\.(nan|NaN|NAN)',
+         list('-+.0123456789'))):
+    Loader.add_implicit_resolver(f'tag:yaml.org,2002:{_tag}', re.compile(rf'(?:{_pattern})\Z'), _first)
+Loader.add_constructor('tag:yaml.org,2002:int', Loader.whole)
 
 
 class MetadataError(ValueError):
@@ -66,8 +92,8 @@ def parse(data, path, label):
     path = pathlib.PurePath(path)
     try:
         text = data.decode('utf-8-sig')
-        doc = yaml.safe_load(text)
-    except (yaml.YAMLError, UnicodeDecodeError) as error:
+        doc = yaml.load(text, Loader=Loader)  # a SafeLoader: it builds plain values only
+    except (yaml.YAMLError, ValueError, RecursionError) as error:
         raise MetadataError(f'action_metadata_invalid:{label}', f'{path.name} of {label} is not valid YAML: {error}') from None
     if not isinstance(doc, dict) or not isinstance(doc.get('runs'), dict):
         raise MetadataError(f'action_metadata_invalid:{label}', f'{path.name} of {label} has no `runs:` section')
@@ -80,8 +106,9 @@ def parse(data, path, label):
     for name, spec in (doc.get('inputs') or {}).items():
         spec = spec if isinstance(spec, dict) else {}
         default = spec.get('default')
-        inputs[str(name)] = {'default': None if default is None else str(default) if not isinstance(default, bool)
-                             else str(default).lower(),
+        if isinstance(default, (dict, list)):
+            raise MetadataError(f'action_metadata_invalid:{label}', f'the default of input `{name}` of {label} is not text')
+        inputs[str(name)] = {'default': None if default is None else expr.to_str(default),
                              'required': bool(spec.get('required', False))}
     outputs = {str(k): (v if isinstance(v, dict) else {}) for k, v in (doc.get('outputs') or {}).items()}
     result = {'file': str(path), 'name': doc.get('name'), 'inputs': inputs, 'outputs': outputs, 'runs': runs,
@@ -98,7 +125,13 @@ def parse(data, path, label):
         if not isinstance(steps, list):
             raise MetadataError(f'action_metadata_invalid:{label}', f'{path.name} of {label} has no `runs.steps` list')
         for i, step in enumerate(steps, 1):
-            if isinstance(step, dict) and 'run' in step and not step.get('shell'):
+            wrong = 'the step' if not isinstance(step, dict) else next(
+                (f'`{k}`' for k, v in step.items() if isinstance(v, (dict, list)) and k in SCALAR_KEYS
+                 or isinstance(v, list) and k in ('with', 'env')), None)
+            if wrong:
+                raise MetadataError(f'action_metadata_invalid:{label}',
+                                    f'{path.name} of {label}, step {i}: {wrong} has the wrong type')
+            if 'run' in step and not step.get('shell'):
                 # GitHub: "Required property is missing: shell", when the step starts (RT-COMP-2).
                 raise MetadataError(f'action_metadata_invalid:{label}',
                                     f'{path.name} of {label}, step {i}: Required property is missing: shell',

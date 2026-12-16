@@ -130,6 +130,9 @@ def preview(action, parsed, loader, ctx):
     try:
         meta = loader.at_commit(path, parsed['text'])
     except metadata.MetadataError as error:
+        if error.reason.startswith('action_metadata_missing:') and any(
+                loader.read_file and loader.read_file(posixpath.join(path, name)) is not None for name in metadata.DOCKERFILES):
+            raise Unsupported(f'unsupported_uses:{parsed["text"]}') from None  # a Docker action without metadata
         if error.reason.startswith('unsupported_action_runtime:'):
             raise Unsupported(error.reason) from None
         action['preview'] = str(error)
@@ -164,8 +167,8 @@ def expand(meta, uses, ctx, index):
         steps.append(planned)
     try:
         for spec in meta['inputs'].values():
-            expr.check_template(spec['default'])
-        expr.check_template(outputs, ('inputs',))
+            expr.check_template(spec['default'], without=('env', 'needs', 'steps'))  # as GitHub's schema
+        expr.check_template(outputs, ('inputs',), ('needs',))
         workflow.refuse_unprovided_outputs({'steps': meta['runs']['steps'], 'outputs': outputs}, steps)
     except Unsupported as error:
         raise Unsupported(refuse(error)) from None

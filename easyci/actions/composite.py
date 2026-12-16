@@ -27,6 +27,8 @@ def local(step, ctx, backend, workspace, join):
         if data is not None:
             break
     else:
+        if any(backend.read_file(join(folder, name)) is not None for name in metadata.DOCKERFILES):
+            raise ActionError([f'EasyCI cannot run {uses}: it is a Docker action'], terminal=f'unsupported_uses:{uses}')
         raise ActionError([f"Can't find 'action.yml', 'action.yaml' or 'Dockerfile' under '{folder}'. Did you forget "
                            'to run actions/checkout before running your local action?'])
     try:
@@ -34,6 +36,8 @@ def local(step, ctx, backend, workspace, join):
         for reason in plan.unsupported(found['steps']):
             raise Unsupported(reason)
     except metadata.MetadataError as error:
+        if error.reason.startswith('unsupported_action_runtime:'):  # GitHub may know it; EasyCI does not
+            raise ActionError([f'EasyCI cannot run {uses}: {error}'], terminal=error.reason) from None
         path = join(folder, name)
         where = f'{path} (Line: {error.mark[0]}, Col: {error.mark[1]}): {error.detail}' if error.mark else str(error)
         raise ActionError([where, f'Failed to load {path}']) from None

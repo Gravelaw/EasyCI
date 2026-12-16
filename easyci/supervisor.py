@@ -3,6 +3,8 @@
 It is the only process that writes run.json while the run is live (the reaper writes it only
 after this process is gone).
 """
+import base64
+import json
 import os
 import pathlib
 import posixpath
@@ -14,6 +16,8 @@ import threading
 import time
 import traceback
 import types
+import urllib.parse
+import xml.sax.saxutils
 
 from easyci import backends, expr, github, launch, snapshot, store, workflow
 from easyci.actions import composite, plan as action_plan, protocol
@@ -44,6 +48,16 @@ def ignore_console_signals():
     if os.name == 'nt':
         import ctypes
         ctypes.windll.kernel32.SetConsoleCtrlHandler(None, True)
+
+
+def encoded_forms(value):
+    """A secret as it is, and as GitHub's runner also masks it: escaped for JSON, an expression, a URI
+    or XML, and in base64 (whole, or from its second or third byte on)."""
+    text = value.decode('utf-8', errors='replace')
+    forms = [json.dumps(text)[1:-1], json.dumps(text, ensure_ascii=False)[1:-1], text.replace("'", "''"),
+             urllib.parse.quote(text, safe=''), xml.sax.saxutils.escape(text, {'"': '&quot;', "'": '&apos;'})]
+    coded = [base64.b64encode(value[shift:]) for shift in range(3) if len(value) > shift + 3]
+    return {value, *coded, *(form.encode('utf-8') for form in forms)}
 
 
 def toolchain_problem(job, tool, probe, where=None):
@@ -113,6 +127,7 @@ class Supervisor:
         self.backends, self.probes = {}, {}
         self.outputs = {}
         self.annotations = []
+        self.masked = None, []  # (number of secrets, what redact replaces)
         self.secrets = [os.environ[n].encode() for n in ('GH_TOKEN', 'GITHUB_TOKEN') if os.environ.get(n)]
         self.last_save = 0
         # The plan was checked with the project's github_token setting; evaluate it the same way.
@@ -174,9 +189,14 @@ class Supervisor:
     def redact(self, data):
         # Whole values first, then (like GitHub) each line of a multiline secret such as a private
         # key, because the log is redacted line by line and no single line holds the whole value.
-        parts = [v for v in self.secrets if v]
-        parts += [line.strip() for v in parts if b'\n' in v for line in v.splitlines() if len(line.strip()) >= 4]
-        for value in sorted(set(parts), key=len, reverse=True):
+        (known, values), count = self.masked, len(self.secrets)
+        if known != count:  # secrets are only ever added, also while this runs on another thread
+            secrets = [v for v in self.secrets[:count] if v]
+            parts = {line.strip() for v in secrets if b'\n' in v for line in v.splitlines() if len(line.strip()) >= 4}
+            parts.update(form for v in secrets for form in encoded_forms(v))
+            values = sorted(parts, key=len, reverse=True)
+            self.masked = count, values
+        for value in values:
             data = data.replace(value, b'***')
         return TOKEN_PATTERN.sub(b'***', data)
 
@@ -313,9 +333,12 @@ class Supervisor:
 
     # ---- jobs ------------------------------------------------------------------------------
     def end_job(self, jr, state, reason=None, fix=None):
+        if reason:  # its detail may hold a value a step masked; the part before `:` is EasyCI's own word
+            kind, colon, detail = reason.partition(':')
+            reason = kind + colon + self.mask(detail)
         jr.update(state=state, reason=reason, finished_at=store.iso(), stalled=False)
         if fix:
-            jr['fix'] = fix
+            jr['fix'] = self.mask(fix)
         if jr.get('started_at'):
             jr['elapsed_s'] = int(time.time() - store.parse_iso(jr['started_at']))
         self.run['stalled'] = False
@@ -659,8 +682,10 @@ class Supervisor:
 
     def commands(self, env=None):
         """A reader for the workflow commands (`::name::`) in one process's output."""
+        def on(name):
+            return str((env or {}).get(name, '')).lower() == 'true'
         return protocol.Commands(self.add_mask, lambda item: self.annotations.append(item),
-                                 debug=str((env or {}).get('ACTIONS_STEP_DEBUG', '')).lower() == 'true')
+                                 debug=on('ACTIONS_STEP_DEBUG'), unsecure=on('ACTIONS_ALLOW_UNSECURE_COMMANDS'))
 
     def load_action(self, jc, frame, step, rec):
         """(folder on the backend, planned action) for a composite step that is about to start. Raises
@@ -742,7 +767,7 @@ class Supervisor:
 
     def self_archive(self):
         """The tested commit as an archive, for `$/` actions (RT-RES-3): made once per run."""
-        path = self.rd / 'workspace' / '.self.tar.gz'  # removed with the workspaces, never sealed
+        path = self.rd / 'workspace' / '.self.tar.gz'  # removed when the run ends, never sealed
         if not path.exists():
             path.parent.mkdir(parents=True, exist_ok=True)
             snapshot.archive(self.request['repo'], self.run['commit'], path)
@@ -774,9 +799,12 @@ class Supervisor:
                 entry = {'tool': step['tool'], 'requested': step['requested']}
                 if step.get('requested_expr'):  # inside a composite action: ${{ inputs.python-version }}
                     asked = expr.to_str(expr.interpolate(step['requested_expr'], ctx)).strip()
-                    if step['tool'] == 'uv' and asked.lower() == 'latest':
-                        asked = ''
                     try:
+                        if step['tool'] == 'uv' and asked.lower() == 'latest':
+                            asked = ''
+                        elif step['tool'] == 'uv' and not asked:  # the project's own pin, as setup-uv reads it
+                            asked = workflow.uv_required_version(self.step_inputs(step, ctx, env), {
+                                'read_file': self.loader().read_file, 'checkouts': jc.checkouts}) or ''
                         entry['requested'] = workflow.version_spec(asked, step['tool']) if asked else None
                     except expr.Unsupported as error:
                         self.marker(f'EasyCI cannot check this version: {error}')
@@ -797,9 +825,10 @@ class Supervisor:
                 if entry and step['tool'] not in probe:  # a local action changed after planning asks for it
                     probe.update(backend.probe([step['tool']]))
                 problem = toolchain_problem(job, entry, probe) if entry and not checked else None
-            if problem:  # a conditional setup step that is now enabled: enforce it here
+            if problem:  # a step that was not checked before the job: enforce it here. GitHub would install
+                # the version, so continue-on-error must not hide that EasyCI does not have it.
                 self.marker(f'{problem[0]}. {problem[1]}')
-                return False, {'exit_code': 1}
+                return False, {'exit_code': 1, 'terminal': problem[0]}
             actual = probe.get(step['tool'])
             if entry is None:  # toolchains: {tool: ignore} in easyci.yml: nothing was checked
                 self.marker(f'{step["tool"]} not checked (toolchains: {step["tool"]}: ignore in easyci.yml)')
@@ -853,7 +882,7 @@ class Supervisor:
         for message in written['errors']:
             self.annotate('failure', message)
         result = {'exit_code': proc.popen.returncode, 'outputs': {**commands.outputs, **written['outputs']},
-                  'env': written['env'], 'path': written['path']}
+                  'env': {**commands.env, **written['env']}, 'path': commands.path + written['path']}
         if written['summary']:
             with open(job_dir / 'summary.md', 'a', encoding='utf-8', newline='\n') as handle:
                 handle.write(self.mask(written['summary']).rstrip('\r\n') + '\n')
@@ -862,7 +891,7 @@ class Supervisor:
             return False, result
         if proc.popen.returncode != 0:
             self.annotate('failure', f'Process completed with exit code {proc.popen.returncode}.')
-        return proc.popen.returncode == 0 and not written['failed'], result
+        return proc.popen.returncode == 0 and not written['failed'] and not commands.failed, result
 
     def reclaim_artifact(self, job_dir, name):
         """A second upload to an artifact that was moved to the artifact store: bring its files back and
@@ -984,7 +1013,11 @@ class Supervisor:
             lines = [line.rstrip(b'\r')]
             if line.lstrip().startswith(b'::'):
                 text = lines[0].decode('utf-8', errors='replace')
-                shown = commands.feed(text)
+                try:
+                    shown = commands.feed(text)
+                except Exception as error:  # noqa: BLE001 - the pipe must be read on, or the step hangs
+                    commands.failed = True
+                    shown = [text, f'##[error]EasyCI could not read this workflow command: {error}']
                 if shown != [text]:
                     lines = [item.encode('utf-8') for item in shown]
             for item in lines:
@@ -1101,6 +1134,10 @@ class Supervisor:
                     backend.cleanup(self.rd, self.run_id)
                 except Exception as error:  # noqa: BLE001
                     self.log(f'{self.run_id}: cleanup failed {error}')
+        try:  # only the native backend's cleanup removes the folder it is in
+            store.remove_file(self.rd / 'workspace' / '.self.tar.gz')
+        except OSError as error:
+            self.log(f'{self.run_id}: cleanup failed {error}')
         if self.locked:
             store.release_lock(self.run_id)
         store.remove_ticket(self.run_id)

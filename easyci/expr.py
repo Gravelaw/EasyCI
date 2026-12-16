@@ -78,8 +78,9 @@ def tokenize(text):
 
 
 class Parser:
-    def __init__(self, text, extra=()):
-        self.text, self.tokens, self.i, self.extra = text.strip(), tokenize(text), 0, tuple(extra)
+    def __init__(self, text, extra=(), without=()):
+        self.text, self.tokens, self.i = text.strip(), tokenize(text), 0
+        self.contexts = {*CONTEXTS, *extra} - set(without)
 
     def fail(self):
         raise Unsupported(f'unsupported_expression:{self.text}')
@@ -183,7 +184,7 @@ class Parser:
             if low is None or len(args) < low or (high is not None and len(args) > high):
                 self.fail()
             return ('fn', value, tuple(args))
-        if value not in CONTEXTS and value not in self.extra:
+        if value not in self.contexts:
             self.fail()
         return ('ctx', (value,))
 
@@ -207,8 +208,9 @@ class Parser:
             self.fail()
 
 
-def parse(text, extra=()):
-    return Parser(text, extra).parse()
+def parse(text, extra=(), without=()):
+    """`extra` and `without`: contexts that also, or do not, exist where the expression stands."""
+    return Parser(text, extra, without).parse()
 
 
 def extra_contexts(ctx):
@@ -229,21 +231,21 @@ def condition_text(text):
     return match.group(1) if match else text
 
 
-def parse_condition(text, extra=()):
-    return parse(condition_text(text), extra)
+def parse_condition(text, extra=(), without=()):
+    return parse(condition_text(text), extra, without)
 
 
-def check_template(value, extra=()):
+def check_template(value, extra=(), without=()):
     """Raise Unsupported if any ${{ }} in value (recursively) is outside the language."""
     if isinstance(value, dict):
         for item in value.values():
-            check_template(item, extra)
+            check_template(item, extra, without)
     elif isinstance(value, list):
         for item in value:
-            check_template(item, extra)
+            check_template(item, extra, without)
     elif isinstance(value, str):
         for match in TEMPLATE.finditer(value):
-            parse(match.group(1), extra)
+            parse(match.group(1), extra, without)
 
 
 def uses_status(node):

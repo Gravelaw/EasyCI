@@ -1,5 +1,6 @@
 """Slice R1 of the action runtime (docs/spec/RUNTIME.md, section 8): the step protocol, and local, `$/`
 and remote composite actions, planned and run on the native backend. `gh` is a stand-in."""
+import base64
 import os
 import tempfile
 import unittest
@@ -7,7 +8,7 @@ from unittest import mock
 
 import ecsupport
 from easyci import dashboard, expr, store, supervisor
-from easyci.actions import composite, plan, protocol
+from easyci.actions import composite, metadata, plan, protocol
 
 COMPOSITE = "name: x\nruns:\n  using: composite\n  steps:\n"
 
@@ -75,6 +76,45 @@ class Protocol(unittest.TestCase):
                          {'path': 'a,b.py', 'start_line': 3, 'start_column': 2, 'title': 'T:',
                           'annotation_level': 'failure'})
         self.assertEqual(len(notes), 3)
+
+    def test_commands_the_runner_refuses_fail_the_step(self):
+        for line, reason in (('::set-env name=X::y', 'The `set-env` command is disabled'), ('::add-path::/x', 'is disabled'),
+                             ('::set-output::v', "Required field 'name' is missing"), ('::stop-commands::', 'invalid token'),
+                             ('::stop-commands::warning', 'invalid token')):
+            with self.subTest(line=line):
+                cmd = protocol.Commands(lambda v: None, lambda a: None)
+                shown = cmd.feed(line)
+                self.assertTrue(cmd.failed)
+                self.assertEqual(shown[0], f"##[error]Unable to process command '{line}' successfully.")
+                self.assertIn(reason, shown[1])
+        cmd = protocol.Commands(lambda v: None, lambda a: None, unsecure=True)
+        for line in ('::set-env name=X::y', '::set-env name=NODE_OPTIONS::z', '::add-path::/x'):
+            cmd.feed(line)
+        self.assertEqual((cmd.env, cmd.path, cmd.failed), ({'X': 'y'}, ['/x'], False))
+
+    def test_odd_line_numbers_are_ignored(self):
+        for text in ('\u00b2', '9' * 5000, '-1', 'x'):
+            self.assertIsNone(protocol.annotation('failure', 'm', {'line': text})['start_line'])
+
+    def test_encoded_forms_are_masked(self):
+        sup = supervisor.Supervisor.__new__(supervisor.Supervisor)
+        sup.masked, sup.secrets = (None, []), [b'first']
+        self.assertEqual(sup.mask('first'), '***')
+        sup.add_mask('pa"ss\\wo<rd1')  # added after the first use
+        for shown in ('pa"ss\\wo<rd1', 'pa\\"ss\\\\wo<rd1', 'pa%22ss%5Cwo%3Crd1', 'pa&quot;ss\\wo&lt;rd1',
+                      base64.b64encode(b'pa"ss\\wo<rd1').decode()):
+            self.assertEqual(sup.mask(f'[{shown}]'), '[***]')
+
+    def test_action_yml_values_are_read_as_github_reads_them(self):
+        text = ('inputs:\n' + ''.join(f'  i{n}: {{default: {v}}}\n' for n, v in enumerate(
+            ('yes', 'off', '"12:30"', '0777', '2024-13-45', 'true', '3.10', '1_000', '~', '0x10', 'null')))
+            + '  clock:\n    default: 12:30\nruns: {using: composite, steps: []}\n')
+        got = [spec['default'] for spec in metadata.parse(text.encode(), 'action.yml', 'x')['inputs'].values()]
+        self.assertEqual(got, ['yes', 'off', '12:30', '777', '2024-13-45', 'true', '3.1', '1_000', None, '16', None, '12:30'])
+        for step in ('{uses: a/b@v1, with: [a]}', '{run: [a], shell: bash}', '{run: x, shell: bash, env: [a]}', 'text'):
+            with self.subTest(step=step), self.assertRaises(metadata.MetadataError) as caught:
+                metadata.parse(f'runs: {{using: composite, steps: [{step}]}}'.encode(), 'action.yml', 'x')
+            self.assertEqual(caught.exception.reason, 'action_metadata_invalid:x')
 
     def test_action_names_count_like_the_runner(self):
         steps = [{'index': 0, 'kind': 'run'}, {'index': 1, 'uses': 'actions/checkout@v4'}, {'index': 2}, {'index': 3, 'id': 'x'},
@@ -168,6 +208,22 @@ class Planning(ActionTest):
             with self.subTest(uses=uses):
                 _, _, job = self.plan(f'      - uses: {uses}\n', {'loop/action.yml': loop}, name=f'r{number}')
                 self.assertTrue(job['predicted_reason'].startswith(reason), job['predicted_reason'])
+
+    def test_what_github_does_not_allow_in_an_action(self):
+        for n, (text, reason) in enumerate((
+                (COMPOSITE + "    - {run: 'echo ${{ needs.a.result }}', shell: bash}\n", 'unsupported_expression:needs.a.result'),
+                ("inputs: {x: {default: '${{ env.CALLER }}'}}\n" + COMPOSITE, 'unsupported_expression:env.CALLER'),
+                ("inputs: {x: {default: '${{ steps.a.outputs.b }}'}}\n" + COMPOSITE, 'unsupported_expression:steps.a.outputs.b'),
+                (COMPOSITE + '    - {run: echo, shell: bash, timeout-minutes: 1}\n', 'unsupported_step_key:timeout-minutes'))):
+            with self.subTest(reason=reason):
+                if text.endswith('steps:\n'):
+                    text += '    - {run: echo, shell: bash}\n'
+                _, _, job = self.plan('      - uses: $/a\n', {'a/action.yml': text}, name=f'r{n}')
+                self.assertEqual(job['unsupported'], [f'{reason} (used by $/a)'])
+        _, _, job = self.plan('      - uses: actions/checkout@v4\n      - uses: ./d\n', {'d/Dockerfile': 'FROM x\n'}, name='docker')
+        self.assertEqual(job['unsupported'], ['unsupported_uses:./d'])
+        _, _, job = self.plan('      - {uses: actions/checkout@v4, with: [a]}\n', name='list')
+        self.assertIn('unsupported_expression:step with', job['unsupported'][0])
 
     def test_self_inside_a_remote_action_is_that_actions_repository(self):
         self.remote('outer/action.yml', COMPOSITE + '    - uses: $/inner\n')
@@ -340,6 +396,40 @@ class Running(ActionTest):
         data, log, _, _ = self.go(steps, {'act/action.yml': greet(), 'act/marker.txt': ''})
         self.assertEqual((data['state'], data['jobs'][0]['reason']), ('failed', 'unsupported_uses:./act'))
         self.assertNotIn('\nnot-reached', log)
+
+    def test_continue_on_error_never_hides_what_easyci_cannot_run(self):
+        setup = ("inputs: {v: {}}\nruns:\n  using: composite\n  steps:\n"
+                 "    - uses: actions/setup-%s@v5\n      with: {%s: '${{ inputs.v }}'}\n")
+        uses = '      - {uses: ./act, continue-on-error: true, with: {v: "%s"}}\n'
+        checkout = '      - uses: actions/checkout@v4\n'
+        for n, (steps, files, reason) in enumerate((
+                (checkout + '      - run: mkdir act; echo FROM x > act/Dockerfile\n' + uses % '', {}, 'unsupported_uses:./act'),
+                (checkout + "      - run: |\n          mkdir act; printf 'runs:\\n  using: node99\\n' > act/action.yml\n" + uses % '', {},
+                 'unsupported_action_runtime:node99'),
+                (checkout + uses % '2.6', {'act/action.yml': setup % ('python', 'python-version')}, 'toolchain_mismatch:python'),
+                # the value is masked before it becomes part of the reason
+                (checkout + '      - {name: mask, run: "echo ::add-mask::super-secret"}\n' + uses % 'super-secret',
+                 {'act/action.yml': setup % ('python', 'python-version')}, 'toolchain_spec_unsupported:python ***'))):
+            with self.subTest(reason=reason):
+                data, log, _, folder = self.go(steps, files, name=f'r{n}')
+                self.assertEqual(data['state'], 'failed', log)
+                self.assertTrue(data['jobs'][0]['reason'].startswith(reason), data['jobs'][0]['reason'])
+                self.assertNotIn('super-secret', (folder.parents[1] / 'run.json').read_text(encoding='utf-8'))
+
+    def test_an_empty_uv_version_means_the_projects_pin(self):
+        action = ("inputs: {v: {}}\nruns:\n  using: composite\n  steps:\n"
+                  "    - uses: astral-sh/setup-uv@v6\n      with: {version: '${{ inputs.v }}'}\n")
+        data, log, _, _ = self.go('      - uses: actions/checkout@v4\n      - uses: $/a\n',
+                                  {'a/action.yml': action, 'uv.toml': 'required-version = "0.0.1"\n'})
+        self.assertEqual(data['state'], 'failed', log)
+        self.assertRegex(log, 'toolchain_(mismatch:uv .* 0.0.1|missing:uv)')
+
+    def test_output_is_read_on_after_an_odd_command(self):
+        steps = ('      - id: s\n        run: |\n          echo "::error line=\u00b2::x"\n          echo "::set-output name=o::kept"\n'
+                 '      - run: test "${{ steps.s.outputs.o }}" = kept\n      - run: echo "::set-env name=X::y"\n')
+        data, log, _, _ = self.go(steps)
+        self.assertEqual((data['state'], data['jobs'][0]['failed_step']['index']), ('failed', 3), log)
+        self.assertIn('The `set-env` command is disabled', log)
 
     def test_the_calling_steps_timeout_covers_the_action(self):
         action = COMPOSITE + '    - {run: sleep 30, shell: bash}\n    - {if: always(), run: echo too-late, shell: bash}\n'
