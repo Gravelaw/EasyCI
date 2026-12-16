@@ -420,9 +420,7 @@ def plan_step(index, step, ctx):
         out.update(kind='checkout', path=with_.get('path') or '', decision='clean clone of the run commit from the bundle')
         wanted = submodules.mode(with_.get('submodules'))
         if wanted:
-            # Like the action, only the pinned commits unless the whole history is asked for (or might be).
-            depth = str(with_.get('fetch-depth', '1')).strip()
-            out.update(submodules=wanted, full_history=depth == '0' or '${{' in depth)
+            out.update(submodules=wanted, fetch_depth=submodules.depth(with_.get('fetch-depth')))
             out['decision'] += f', and its submodules{" and theirs" if wanted == "recursive" else ""} at the commits it pins'
     elif name in SETUP:
         tool, key = SETUP[name]
@@ -481,6 +479,23 @@ def note_checkout(ctx, planned, condition):
     """Remember where a planned step puts the repository's files, for the steps after it."""
     if planned['kind'] == 'checkout':
         ctx['checkouts'].append({'path': str(planned.get('path') or ''), 'if': condition})
+
+
+def checkout_submodules(steps):
+    """{'submodules', 'fetch_depth'} that a job's checkout steps ask for, or None. For a job whose steps
+    easyci.yml replaces; an expression counts as recursive."""
+    found = []
+    for step in steps if isinstance(steps, list) else []:
+        with_ = step.get('with') if isinstance(step, dict) else None
+        if isinstance(with_, dict) and str(step.get('uses', '')).partition('@')[0] == 'actions/checkout':
+            wanted = 'recursive' if '${{' in str(with_.get('submodules', '')) else submodules.mode(with_.get('submodules'))
+            if wanted:
+                found.append((wanted, submodules.depth(with_.get('fetch-depth'))))
+    if not found:
+        return None
+    depths = [number_ for _, number_ in found]
+    return {'submodules': 'recursive' if any(w == 'recursive' for w, _ in found) else 'true',
+            'fetch_depth': 0 if 0 in depths else max(depths)}
 
 
 def planned_toolchains(steps, policy, condition=None):
@@ -740,6 +755,9 @@ def plan_job(wf_path, wf, jid, job, jcfg, cfg, inp, gh, matrix=None, strategy=No
                          'kind': 'run', 'run': out['command'], 'shell': 'bash',
                          'decision': 'easyci.yml command replaces every workflow step'}]
         notes.append('steps replaced by easyci.yml command; uses: not evaluated')
+        asked = checkout_submodules(job.get('steps'))
+        if asked:  # the command's workspace gets what the workflow's own checkout would put there
+            out['checkout'] = asked
         add_setup_step(out, jcfg)
         return out
     for key in sorted(set(job) - JOB_SUPPORTED):

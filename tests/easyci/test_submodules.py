@@ -1,6 +1,13 @@
 """Git submodules in checkout (spec section 19.1, item 3), with repositories on this PC as the remotes."""
+import base64
+import http.server
 import os
+import pathlib
 import re
+import socket
+import tempfile
+import threading
+import time
 import unittest
 from unittest import mock
 
@@ -16,7 +23,7 @@ class Urls(unittest.TestCase):
         for url, base, want in (
                 ('https://x.org/a.git', gh, ('https://x.org/a.git', False)),
                 ('git@github.com:o/lib.git', gh, ('https://github.com/o/lib.git', False)),
-                ('ssh://git@github.com/o/lib', gh, ('https://github.com/o/lib', False)),
+                ('ssh://git@github.com/o/lib', gh, ('ssh://git@github.com/o/lib', False)),  # as actions/checkout leaves it
                 ('../lib.git', gh, ('https://github.com/o/lib.git', False)),
                 ('../../p/lib', gh, ('https://github.com/p/lib', False)),
                 ('./nested', gh, ('https://github.com/o/r/nested', False)),
@@ -37,7 +44,68 @@ class Urls(unittest.TestCase):
             self.assertFalse(submodules.valid_name(bad), bad)
         self.assertEqual([submodules.mode(v) for v in (None, False, True, 'TRUE', 'recursive', 'no')],
                          [None, None, 'true', 'true', 'recursive', None])
-        self.assertEqual(submodules.shown('https://me:pw@h.org/a'), 'https://h.org/a')
+        self.assertEqual(submodules.shown('https://me:p@ss@h.org/a'), 'https://h.org/a')
+        self.assertIn("'http://h.org'", str(submodules.SubmoduleError('p', "no password for 'http://TOKEN@h.org'")))
+        self.assertEqual([submodules.depth(v) for v in (None, '', 1, '0', 2, -1, 'all', '${{ x }}')], [1, 1, 1, 0, 2, 0, 0, 0])
+
+
+class Network(unittest.TestCase):
+    """Fetching from a server on this PC."""
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(folder.cleanup)
+        self.tmp = pathlib.Path(folder.name)
+
+    def fetch(self, port, stop=lambda: None):
+        submodules.download(self.tmp / 'git', f'http://NAMETOKEN@127.0.0.1:{port}/o/r', False, '1' * 40, 1, 'lib', stop)
+
+    def test_the_users_credentials_are_not_sent(self):
+        seen = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                seen.append(self.headers.get('Authorization'))
+                self.send_response(401)
+                self.send_header('WWW-Authenticate', 'Basic realm="x"')
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+        server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        for name in ('.netrc', '_netrc'):
+            (self.tmp / name).write_text('default login me password netrc-secret\n')
+        askpass = self.tmp / 'askpass.sh'
+        askpass.write_text('#!/bin/sh\necho askpass-secret\n')
+        with mock.patch.dict(os.environ, HOME=str(self.tmp), USERPROFILE=str(self.tmp), GIT_ASKPASS=askpass.as_posix(),
+                             SSH_ASKPASS=askpass.as_posix(), GIT_CONFIG_COUNT='1', GIT_CONFIG_KEY_0='http.extraHeader',
+                             GIT_CONFIG_VALUE_0='Authorization: Basic header-secret'):
+            with self.assertRaises(submodules.SubmoduleError) as caught:
+                self.fetch(server.server_port)
+        self.assertTrue(seen)
+        sent = ' '.join(base64.b64decode(v.split()[-1] + '==').decode(errors='replace') + v for v in seen if v)
+        for secret in ('netrc-secret', 'askpass-secret', 'header-secret'):
+            self.assertNotIn(secret, sent)
+        self.assertNotIn('NAMETOKEN', str(caught.exception))
+
+    def test_a_server_that_never_answers(self):
+        class Stopped(Exception):
+            pass
+
+        def stop():
+            if time.monotonic() > began + 1:
+                raise Stopped
+        with socket.create_server(('127.0.0.1', 0)) as server:
+            began = time.monotonic()
+            with self.assertRaises(Stopped):
+                self.fetch(server.getsockname()[1], stop)
+            store.make_writable_and_remove(self.tmp / 'git')
+            store.make_writable_and_remove(self.tmp / 'home')
+            with mock.patch.object(submodules, 'FETCH_S', 1), self.assertRaisesRegex(submodules.SubmoduleError, 'no answer'):
+                self.fetch(server.getsockname()[1])
+            self.assertLess(time.monotonic() - began, 20)
 
 
 class SubmoduleTest(ecsupport.EasyCITest):
@@ -91,7 +159,8 @@ class Submodules(SubmoduleTest):
       - uses: ./third_party/lib/act
 """
         for options, count, nested, number in (('true', 1, 'nested-is-empty', 1), ('recursive', 1, 'nested-is-there', 2),
-                                               ('recursive, fetch-depth: 0', 3, 'nested-is-there', 2)):
+                                               ('recursive, fetch-depth: 0', 3, 'nested-is-there', 2),
+                                               ('true, fetch-depth: 2', 2, 'nested-is-empty', 1)):
             with self.subTest(options=options):
                 data, log = self.go(self.project(steps % (options, count), name=re.sub(r'\W+', '-', options)))
                 self.assertEqual(data['state'], 'passed', log)
@@ -106,6 +175,21 @@ class Submodules(SubmoduleTest):
                                          '      - run: test -d third_party/lib && test -z "$(ls -A third_party/lib)"\n'))
         self.assertEqual(data['state'], 'passed', log)
         self.assertFalse((store.home() / 'submodules').exists(), 'nothing was fetched')
+
+    def test_a_run_step_can_fetch_them_itself(self):
+        data, log = self.go(self.project('      - uses: actions/checkout@v4\n'
+                                         '      - run: git -c protocol.file.allow=always submodule update --init\n'
+                                         '      - run: test -f third_party/lib/lib.txt\n'))
+        self.assertEqual(data['state'], 'passed', log)
+
+    def test_a_job_with_its_own_command_gets_them(self):
+        repo = self.project('      - uses: actions/checkout@v4\n        with: {submodules: true}\n      - run: exit 1\n')
+        (repo / 'easyci.yml').write_text('jobs:\n  j:\n    command: cat third_party/lib/lib.txt\n')
+        self.git(repo, 'add', 'easyci.yml')
+        self.git(repo, 'commit', '-q', '-m', 'command', 'easyci.yml')
+        data, log = self.go(repo)
+        self.assertEqual(data['state'], 'passed', log)
+        self.assertIn('\nlib\n', log)
 
     def test_the_second_run_needs_no_remote_and_checks_the_copy(self):
         steps = '      - uses: actions/checkout@v4\n        with: {submodules: true, path: src}\n      - run: cat src/third_party/lib/lib.txt\n'

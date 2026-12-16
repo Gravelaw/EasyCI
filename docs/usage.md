@@ -208,14 +208,15 @@ is missing or has another version, even with `continue-on-error`.
 
 With `submodules: true` (or `recursive`, for submodules of submodules), EasyCI fetches each
 submodule at the commit your project pins, before the first job starts. Like GitHub it takes only that
-commit, or the whole history with `fetch-depth: 0`. Copies are kept in `%EASYCI_HOME%\submodules\` and
-checked against their sha256 before every use, so later runs need no network for them. The run's
+commit, or as much history as `fetch-depth` says (0 is all of it). Copies are kept in
+`%EASYCI_HOME%\submodules\` and checked against their sha256 in every run, so later runs need no network
+for them. The run's
 evidence lists every submodule with its address, commit and sha256. Without `submodules:`, the folders
 stay empty, as on GitHub.
 
-- EasyCI does not use your GitHub login for submodules, so a private one cannot be fetched. The job then
-  fails with `submodule_unavailable:<path>`, even with `continue-on-error`.
-- A job that EasyCI runs through its own `command:` in `easyci.yml` gets empty submodule folders.
+- EasyCI fetches submodules without your GitHub login, saved passwords or SSH keys, so a private one, or one
+  with an `ssh://` address, cannot be fetched. The job then fails with `submodule_unavailable:<path>`, even with `continue-on-error`.
+- A job with its own `command:` in `easyci.yml` gets the submodules its workflow's checkout step asks for.
 - On `native`, symbolic links inside a submodule become small text files; the log says so. A symbolic link
   in your project itself still stops the run (`unsupported_tree:symlink <path>`).
 

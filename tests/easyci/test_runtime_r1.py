@@ -8,6 +8,7 @@ from unittest import mock
 
 import ecsupport
 from easyci import backends, dashboard, expr, store, supervisor
+from easyci.backends import native
 from easyci.actions import composite, metadata, plan, protocol
 
 COMPOSITE = "name: x\nruns:\n  using: composite\n  steps:\n"
@@ -120,12 +121,11 @@ class Protocol(unittest.TestCase):
         numpy = 'script -q -e -c "bash --noprofile --norc -eo pipefail {0}"'
         for shell, script, want in (
                 (numpy, '/t/1.sh', ['script', '-q', '-e', '-c', 'bash --noprofile --norc -eo pipefail /t/1.sh']),
-                (numpy, '/a b/1.sh', ['script', '-q', '-e', '-c', "bash --noprofile --norc -eo pipefail '/a b/1.sh'"]),
-                ('bash -l {0}', '/a b/1.sh', ['bash', '-l', '/a b/1.sh']), ('perl {0}', 'C:\\x\\1', ['perl', 'C:\\x\\1']),
+                ('perl {0}', 'C:\\x\\1', ['perl', 'C:\\x\\1']),
                 ('x "" "\\"a" {{}} \'b c\' {0}', 's', ['x', '', '"a', '{}', "'b", "c'", 's'])):
             with self.subTest(shell=shell):
                 self.assertEqual(backends.custom_shell(shell, script), want)
-        for bad in ('fish', 'bash {1}', 'bash {0!r}', '"C:/my bash" {0}', 'x {{0}}'):
+        for bad in ('fish', 'bash {1}', 'bash {0!r}', '"C:/my bash" {0}', 'x {{0}}', '{0}', 'x{0} {0}'):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 backends.custom_shell(bad, 's')
 
@@ -374,6 +374,33 @@ class Running(ActionTest):
         self.assertIn('\nno-errexit\n', log)
         self.assertNotIn('\nnot-reached', log)
         self.assertEqual((data['state'], data['jobs'][0]['failed_step']['index']), ('failed', 3))
+
+    def test_a_custom_shells_program_comes_from_the_steps_path(self):
+        steps = ('      - run: |\n          mkdir -p "$RUNNER_TEMP/tools"; cd "$RUNNER_TEMP"; cp "$(command -v cat)" tools/python.exe\n'
+                 '          cp "$(dirname "$(command -v cat)")"/msys-*.dll tools/ 2>/dev/null || true\n'
+                 '          echo "$RUNNER_TEMP/tools" >> "$GITHUB_PATH"\n'
+                 '      - {shell: python, run: "shown by cat, not run by Python"}\n      - {shell: "no-such-program {0}", run: x}\n')
+        data, log, _, _ = self.go(steps)
+        self.assertIn('\nshown by cat, not run by Python', log)
+        self.assertEqual(data['state'], 'failed')
+        self.assertIn('no-such-program: command not found', log)
+
+    @unittest.skipUnless(os.name == 'nt', 'Windows short names')
+    def test_custom_shells_with_a_space_in_the_home_folder(self):
+        home = self.tmp / 'John Smith'
+        home.mkdir()
+        try:
+            native.without_spaces(home)
+        except RuntimeError:
+            self.skipTest('this drive makes no short names')
+        with mock.patch.dict(os.environ, EASYCI_HOME=str(home)):
+            data, log, _, _ = self.go("      - {shell: 'bash -c \"bash -e {0}\"', run: echo nested-works}\n"
+                                      "      - {shell: 'cmd /D /C \"CALL {0}\"', run: echo cmd-works}\n"
+                                      "      - {shell: 'powershell -command \". ''{0}''\"', run: echo powershell-works}\n")
+        self.assertEqual(data['state'], 'passed', log)
+        self.assertIn('\nnested-works\n', log)
+        self.assertIn('\ncmd-works', log)
+        self.assertIn('\npowershell-works', log)
 
     def test_commands_masks_and_summary(self):
         steps = """\

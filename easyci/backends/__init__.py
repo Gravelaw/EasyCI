@@ -7,7 +7,6 @@ import os
 import posixpath
 import pathlib
 import re
-import shlex
 import shutil
 import subprocess
 import sys
@@ -285,10 +284,12 @@ def version_matches(requested, actual):
 
 def custom_shell(shell, script):
     """The command of a custom `shell:` such as `bash -l {0}`, as the runner starts it: split at spaces,
-    where only double quotes group and a backslash escapes a double quote; `{0}` is the script's file,
+    where only double quotes group and a backslash escapes a double quote; `{0}` is the script's file (its
+    path must have no spaces, which a command inside the command would trip over, as on GitHub),
     and {{ and }} are braces. Raises ValueError for one the runner would refuse."""
     text = shell.strip().replace('{{', '\1').replace('}}', '\2').replace('{0}', '\3')
-    if '\3' not in text or text.startswith('"') or re.search('[{}]', text):
+    command, _, arguments = text.partition(' ')
+    if '\3' not in arguments or '\3' in command or text.startswith('"') or re.search('[{}]', text):
         raise ValueError(f'not a shell command with {{0}}: {shell}')
     words, word, quoted, i = [], None, False, 0
     while i < len(text):
@@ -306,10 +307,4 @@ def custom_shell(shell, script):
             word = (word or '') + char
         i += 1
     words += [] if word is None else [word]
-
-    def fill(item):
-        # A word with spaces is itself a command (`script -c "bash {0}"`). GitHub's path to the script
-        # never has spaces; EasyCI's may, so there it is quoted.
-        path = shlex.quote(script) if ' ' in item and ' ' in script else script
-        return item.replace('\1', '{').replace('\2', '}').replace('\3', path)
-    return [fill(item) for item in words]
+    return [item.replace('\1', '{').replace('\2', '}').replace('\3', script) for item in words]

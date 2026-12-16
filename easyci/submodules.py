@@ -1,22 +1,26 @@
 """Git submodules for `actions/checkout` with `submodules: true` or `recursive` (spec section 19.1, item 3).
 
 The tested commit pins each submodule to one commit. That commit is fetched once from the URL in
-`.gitmodules` and kept under `%EASYCI_HOME%/submodules/<name>-<url hash>/<commit>[-full]/`:
+`.gitmodules` and kept under `%EASYCI_HOME%/submodules/<name>-<url hash>/<commit>[-full|-depth<n>]/`:
 
 - `git.tar`: a Git folder holding the commit, put at `.git/modules/<name>` of a workspace, where
   `git submodule update` finds it and only has to check the files out (no network in the job).
-- `entry.json`: its URL, commit and sha256 (checked before every use), and its own submodules.
+- `entry.json`: its URL, commit and sha256 (checked once in every run that uses it), and its own submodules.
 
-Like actions/checkout, only the commit itself is fetched, unless the step asks for the whole history
-with `fetch-depth: 0`.
+Like actions/checkout, only the commit itself is fetched, unless the step asks for more with
+`fetch-depth` (0: the whole history). The fetch uses no credentials of the user: GitHub's runner has none
+of them, so a submodule that needs one must not look fine here.
 """
 import hashlib
+import math
 import os
 import pathlib
 import re
 import shutil
+import subprocess
 import tarfile
 import tempfile
+import time
 
 from easyci import github, snapshot, store
 
@@ -38,14 +42,27 @@ class SubmoduleError(RuntimeError):
     """`reason` is the job's reason: EasyCI could not provide what the checkout asks for."""
 
     def __init__(self, path, message):
-        super().__init__(f'submodule {path}: {message}')
+        super().__init__(shown(f'submodule {path}: {message}'))
         self.reason = f'submodule_unavailable:{path}'
+
+
+class NoAnswer(snapshot.GitError):
+    pass
 
 
 def mode(value):
     """What actions/checkout makes of its `submodules` input: 'recursive', 'true' or None."""
     text = str(value if value is not None else '').strip().lower()
     return text if text in ('true', 'recursive') else None
+
+
+def depth(value):
+    """What actions/checkout makes of `fetch-depth`: the number of commits, 0 for all of them."""
+    text = str(value if value is not None else '').strip() or '1'
+    try:
+        return max(math.floor(float(text)), 0)
+    except (ValueError, OverflowError):  # also an expression, whose value is not known when planning
+        return 0
 
 
 def listed(repo, commit):
@@ -75,7 +92,7 @@ def base_url(repo):
     """What relative submodule URLs are relative to: the repository's address as GitHub's runner has it."""
     origin = snapshot.origin_url(repo)
     name = github.parse_remote(origin)
-    return f'https://github.com/{name}' if name else (origin or str(repo)).replace('\\', '/')
+    return f'https://github.com/{name}' if name else shown(origin or str(repo)).replace('\\', '/')
 
 
 def resolve_url(url, base):
@@ -92,14 +109,14 @@ def resolve_url(url, base):
                 raise ValueError(f'{url} climbs above {base}')
             base, rest = base[:cut] if base[cut] == '/' else base[:cut + 1], rest[3:]
         url = f'{base}{"" if base.endswith(":") else "/"}{rest}'.rstrip('/')
-    # As actions/checkout does: the SSH forms of github.com go through https.
-    url = re.sub(r'^(git@github\.com:|ssh://git@github\.com/)', 'https://github.com/', url)
+    if url.startswith('git@github.com:'):  # actions/checkout fetches this form (no other) through https
+        url = 'https://github.com/' + url[len('git@github.com:'):]
     return url, relative and not re.match(r'(https?|git|ssh)://|[^/\\]{2,}:(?!//)', url)  # `host:path` is remote, `C:/path` is not
 
 
 def shown(url):
-    """A URL without the user name or password it may hold."""
-    return re.sub(r'(://)[^/@]*@', r'\1', url)
+    """Text without the user names and passwords its URLs may hold."""
+    return re.sub(r'(://)[^/\s]*@', r'\1', url)
 
 
 def valid_name(name):
@@ -108,15 +125,15 @@ def valid_name(name):
         not any(part in ('', '.', '..') for part in name.split('/'))
 
 
-def folder(url, commit, full):
+def folder(url, commit, commits):
     slug = re.sub(r'[^A-Za-z0-9._-]+', '-', re.sub(r'\.git$', '', url.rstrip('/').replace('\\', '/').rsplit('/', 1)[-1]))
     return store.home() / 'submodules' / f'{slug[:40] or "x"}-{hashlib.sha256(url.encode("utf-8", "surrogateescape")).hexdigest()[:12]}' \
-        / (commit + ('-full' if full else ''))
+        / (commit + {0: '-full', 1: ''}.get(commits, f'-depth{commits}'))
 
 
-def fetch(item, url, local, full):
+def fetch(item, url, local, commits, stop):
     """The cache entry of a submodule's commit, fetched if needed."""
-    place, path = folder(url, item['commit'], full), item['path']
+    place, path = folder(url, item['commit'], commits), item['path']
     entry = store.read_json(place / 'entry.json')
     if entry and entry.get('schema') == SCHEMA and (place / 'git.tar').is_file():
         if store.digest(place / 'git.tar') != entry['sha256']:
@@ -126,9 +143,9 @@ def fetch(item, url, local, full):
     staging = pathlib.Path(tempfile.mkdtemp(prefix='.fetch-', dir=place.parent))
     try:
         gitdir = staging / 'git'
-        download(gitdir, url, local, item['commit'], full, path)
+        download(gitdir, url, local, item['commit'], commits, path, stop)
         tree = snapshot.git(['ls-tree', '-r', '-z', item['commit']], gitdir, binary=True)
-        entry = {'schema': SCHEMA, 'url': shown(url), 'commit': item['commit'], 'full_history': full,
+        entry = {'schema': SCHEMA, 'url': shown(url), 'commit': item['commit'], 'fetch_depth': commits,
                  'symlinks': sum(line.startswith(b'120000 ') for line in tree.split(b'\0')),
                  'submodules': listed(gitdir, item['commit']), 'fetched_at': store.iso()}
         (gitdir / 'config').write_text(CONFIG.format(url=quoted(shown(url))), encoding='utf-8', newline='\n')
@@ -144,36 +161,86 @@ def fetch(item, url, local, full):
     except (snapshot.GitError, OSError) as error:
         raise SubmoduleError(path, str(error)) from None
     finally:
-        store.make_writable_and_remove(staging)
+        for _ in range(20):  # a Git process that was just stopped may hold a file for a moment
+            try:
+                store.make_writable_and_remove(staging)
+                break
+            except OSError:
+                time.sleep(0.1)
 
 
-def download(gitdir, url, local, commit, full, path):
+def run_git(args, cwd, env, stop):
+    """Git in a process tree of its own, so that a server that never answers can be given up on: after
+    FETCH_S, or when `stop` raises (cancel). Its output goes to a file, as a child of Git that is still
+    alive would keep a pipe open."""
+    from easyci.backends import WinJob, kill_tree
+    windows = os.name == 'nt'
+    flags = {'creationflags': snapshot.NO_WINDOW | 0x4} if windows else {'start_new_session': True}  # 0x4: suspended
+    tree = WinJob() if windows else None
+    deadline = time.monotonic() + FETCH_S
+    with tempfile.TemporaryFile() as errors:
+        process = subprocess.Popen(snapshot.git_command(args), cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+                                   stdout=subprocess.DEVNULL, stderr=errors, **flags)
+        try:
+            if tree:
+                tree.adopt(process)
+            while process.poll() is None:
+                stop()
+                if time.monotonic() > deadline:
+                    raise NoAnswer(f'no answer within {FETCH_S / 60:g} minutes')
+                time.sleep(0.1)
+        finally:
+            if process.poll() is None:
+                tree.terminate() if tree else None
+                kill_tree(process.pid)
+                process.wait(timeout=30)
+            if tree:
+                tree.close()
+        if process.returncode != 0:
+            errors.seek(0)
+            raise snapshot.GitError(errors.read().decode('utf-8', errors='replace').strip()[-300:])
+
+
+def network_env(home, local):
+    """Git without anything of the user's that could log in somewhere: no helpers (snapshot.git_command),
+    prompts, .netrc (found through HOME), settings handed over in variables, or SSH keys (no ssh at all)."""
+    env = {k: v for k, v in snapshot.git_env().items()
+           if not re.match(r'(GIT_CONFIG_(COUNT|KEY_|VALUE_|PARAMETERS)|GIT_SSH|SSH_)', k, re.I)}
+    # Only these transports: never `ext::` commands, and a place on this PC only for a relative URL.
+    return {**env, 'GIT_ASKPASS': '', 'HOME': str(home), 'USERPROFILE': str(home),
+            'GIT_ALLOW_PROTOCOL': 'http:https:git' + (':file' if local else '')}
+
+
+def download(gitdir, url, local, commit, commits, path, stop):
     snapshot.git(['init', '--quiet', '--bare', '--template=', str(gitdir)], gitdir.parent,
                  env={'GIT_DEFAULT_REF_FORMAT': 'files', 'GIT_DEFAULT_HASH': 'sha1'})
-    # Only these transports: never `ext::` commands, and a place on this PC only for a relative URL.
-    env = {'GIT_ALLOW_PROTOCOL': 'http:https:git:ssh' + (':file' if local else ''), 'GIT_SSH_COMMAND': 'ssh -oBatchMode=yes'}
+    home = gitdir.parent / 'home'
+    home.mkdir()
 
     def get(args):
-        snapshot.git(['-c', 'gc.auto=0', 'fetch', '--quiet', *args], gitdir, timeout=FETCH_S, env=env)
+        run_git(['-c', 'gc.auto=0', '-c', 'http.emptyAuth=false', 'fetch', '--quiet', *args], gitdir,
+                network_env(home, local), stop)
 
     def have():
         return snapshot.git(['cat-file', '-e', f'{commit}^{{commit}}'], gitdir, check=False) is not None
     everything = ['--', url, '+refs/heads/*:refs/remotes/origin/*', '+refs/tags/*:refs/tags/*']
     try:
-        if full:
+        if commits:
+            try:
+                get(['--no-tags', f'--depth={commits}', '--', url, commit])
+            except NoAnswer:
+                raise
+            except snapshot.GitError:  # some servers only hand out branches and tags
+                get(everything)
+        else:
             get(everything)
             if not have():  # pinned to a commit that no branch holds any more
                 get(['--', url, commit])
-        else:
-            try:
-                get(['--no-tags', '--depth=1', '--', url, commit])
-            except snapshot.GitError:  # some servers only hand out branches and tags
-                get(everything)
         if not have():
-            raise SubmoduleError(path, f'{shown(url)} does not have the pinned commit {commit}')
-    except (snapshot.GitError, snapshot.subprocess.TimeoutExpired) as error:
-        raise SubmoduleError(path, f'could not fetch {commit[:12]} from {shown(url)}. EasyCI does not use your GitHub login '
-                                   f'for submodules, so a private one fails here. {str(error).replace(url, shown(url))}') from None
+            raise SubmoduleError(path, f'{url} does not have the pinned commit {commit}')
+    except snapshot.GitError as error:
+        raise SubmoduleError(path, f'could not fetch {commit[:12]} from {url}. EasyCI fetches submodules without your GitHub '
+                                   f'login or SSH keys, so a private one fails here. {error}') from None
     snapshot.git(['update-ref', '--no-deref', 'HEAD', commit], gitdir)
     store.remove_file(gitdir / 'FETCH_HEAD')
 
@@ -206,13 +273,13 @@ def unpack(archive, dest):
                     shutil.copyfileobj(source, out)
 
 
-def gather(repo, commit, recursive, full, stop=lambda: None):
-    """Fetch the submodules of a commit: [{name, path, url, commit, tar, sha256, symlinks, full_history,
+def gather(repo, commit, recursive, commits, stop=lambda: None):
+    """Fetch the submodules of a commit: [{name, path, url, commit, tar, sha256, symlinks, fetch_depth,
     modules: [...]}], nested ones under `modules` with recursive. `stop` may raise, to cancel."""
-    return gather_listed(listed(repo, commit), base_url(repo), recursive, full, stop, '', 0)
+    return gather_listed(listed(repo, commit), base_url(repo), recursive, commits, stop, '', 0)
 
 
-def gather_listed(items, base, recursive, full, stop, prefix, depth):
+def gather_listed(items, base, recursive, commits, stop, prefix, level):
     out = []
     for item in items:
         stop()
@@ -223,17 +290,17 @@ def gather_listed(items, base, recursive, full, stop, prefix, depth):
             raise SubmoduleError(where, '.gitmodules has no url for it')
         if not valid_name(item['name']):
             raise SubmoduleError(where, f'its name {item["name"]!r} in .gitmodules is not allowed')
-        if depth >= MAX_DEPTH:
+        if level >= MAX_DEPTH:
             raise SubmoduleError(where, f'more than {MAX_DEPTH} submodules in one another')
         try:
             url, local = resolve_url(item['url'], base)
         except ValueError as error:
             raise SubmoduleError(where, str(error)) from None
-        place, entry = fetch({**item, 'path': where}, url, local, full)
+        place, entry = fetch({**item, 'path': where}, url, local, commits, stop)
         out.append({'name': item['name'], 'path': item['path'], 'url': shown(url), 'commit': item['commit'],
                     'tar': str(place / 'git.tar'), 'sha256': entry['sha256'], 'symlinks': entry['symlinks'],
-                    'full_history': full,
-                    'modules': gather_listed(entry['submodules'], url, recursive, full, stop, f'{where}/', depth + 1)
+                    'fetch_depth': commits,
+                    'modules': gather_listed(entry['submodules'], url, recursive, commits, stop, f'{where}/', level + 1)
                     if recursive else []})
     return out
 

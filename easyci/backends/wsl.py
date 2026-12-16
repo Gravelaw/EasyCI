@@ -11,6 +11,7 @@ import pathlib
 import re
 import shlex
 import subprocess
+import tempfile
 import time
 
 from easyci import submodules
@@ -137,12 +138,21 @@ class Wsl:
         if code != 0:
             raise RuntimeError(f'clone inside {self.distro} failed: {text[-300:]}')
 
+    def set_origin(self, ws, url):
+        q = shlex.quote
+        code, text = wsl_run(self.distro, f'git -C {q(ws)} remote set-url origin {q(url)}')
+        if code != 0:
+            raise RuntimeError(f'git remote set-url inside {self.distro} failed: {text.strip()[-300:]}')
+
     def checkout_submodules(self, ws, modules):
         script = submodules.script(ws, modules, shlex.quote, to_linux)
         if not script:
             return
-        code, text = wsl_run(self.distro, 'set -e; export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0\n'
-                             + script, timeout=1800)
+        with tempfile.TemporaryDirectory(prefix='easyci-') as tmp:  # a file: hundreds of submodules exceed a command line
+            path = pathlib.Path(tmp) / 'submodules.sh'
+            path.write_text('set -e; export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0\n' + script,
+                            encoding='utf-8', errors='surrogateescape', newline='\n')
+            code, text = wsl_run(self.distro, f'bash {shlex.quote(to_linux(path))}', timeout=1800)
         if code != 0:
             raise RuntimeError(f'submodule checkout inside {self.distro} failed: {text.strip()[-300:]}')
 
@@ -173,14 +183,23 @@ class Wsl:
     def exists(self, path):
         return wsl_run(self.distro, f'test -d {shlex.quote(path)}')[0] == 0
 
+    def script_link(self, job_dir, index):
+        """The step's script through a link in the run's work folder: a path without spaces, which a custom
+        shell needs. `start` makes the link; cleanup removes the folder."""
+        job_dir = pathlib.Path(job_dir)
+        return f'{self.home()}/.easyci/work/{job_dir.parents[1].name}/.steps-{job_dir.name}/{index}.sh'
+
     def start(self, shell, body, env, cwd, job_dir, index, command=None):
         steps = pathlib.Path(job_dir) / 'steps'
         steps.mkdir(parents=True, exist_ok=True)
         script, wrapper, pgid = steps / f'{index}.sh', steps / f'{index}.wrap.sh', steps / f'{index}.pgid'
         script.write_bytes(body.replace('\r\n', '\n').encode('utf-8'))
-        q = shlex.quote
-        last = command or 'exec ' + ' '.join(q(word) for word in shell_words(shell, to_linux(script)))
-        wrapper.write_bytes((f'echo $$ > {q(to_linux(pgid))}\ncd {q(cwd)} || exit 1\n'
+        q, path, link = shlex.quote, to_linux(script), ''
+        if ' ' in path and '{0}' in shell:
+            path = self.script_link(job_dir, index)
+            link = f'ln -sfn {q(to_linux(steps))} {q(path.rpartition("/")[0])}\n'
+        last = command or 'exec ' + ' '.join(q(word) for word in shell_words(shell, path))
+        wrapper.write_bytes((f'echo $$ > {q(to_linux(pgid))}\n{link}cd {q(cwd)} || exit 1\n'
                              '[ -n "${EASYCI_PATH_PREPEND:-}" ] && export PATH="$EASYCI_PATH_PREPEND:$PATH"\n'
                              f'{last}\n').encode('utf-8'))
         names = [k for k in env if re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', k)]

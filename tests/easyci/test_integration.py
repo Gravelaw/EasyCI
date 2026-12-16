@@ -7,6 +7,7 @@ import json
 import os
 import time
 import unittest
+import unittest.mock
 
 from ecsupport import EasyCITest
 from easyci import store
@@ -179,6 +180,10 @@ jobs:
     def test_composite_actions_in_a_job_container(self):
         run_composites(self, (), '    container: docker.io/library/alpine:3.20\n', f'container_backend: podman:{PODMAN}\n')
 
+    def test_a_home_folder_with_a_space(self):
+        with unittest.mock.patch.dict(os.environ, EASYCI_HOME=str(self.tmp / 'John Smith')):
+            run_composites(self, (), '    container: docker.io/library/alpine:3.20\n', f'container_backend: podman:{PODMAN}\n')
+
     def containers(self, run_id):
         from easyci.backends import wsl
         code, text = wsl.wsl_run(PODMAN, f'podman ps -a --format "{{{{.Names}}}}" | grep -c easyci-{run_id.lower()} || true')
@@ -314,6 +319,10 @@ class RealWsl(EasyCITest):
 
     def test_composite_actions(self):
         run_composites(self, ('--backend', self.backend))
+
+    def test_a_home_folder_with_a_space(self):
+        with unittest.mock.patch.dict(os.environ, EASYCI_HOME=str(self.tmp / 'John Smith')):
+            run_composites(self, ('--backend', self.backend))
 
     def test_a_pseudo_terminal_shell(self):  # numpy's meson_actions
         shell = '\'script -q -e -c "bash --noprofile --norc -eo pipefail {0}"\''

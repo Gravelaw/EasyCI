@@ -30,10 +30,13 @@ def git_exe():
     return os.environ.get('EASYCI_GIT') or shutil.which('git') or 'git'
 
 
+def git_command(args):
+    return [git_exe(), '-c', 'core.hooksPath=', '-c', 'credential.helper=', '-c', 'core.autocrlf=false',
+            '-c', 'core.longpaths=true', *args]  # paths over 260 characters, as on GitHub's Windows runners
+
+
 def git(args, cwd, check=True, binary=False, timeout=300, env=None):
-    cmd = [git_exe(), '-c', 'core.hooksPath=', '-c', 'credential.helper=', '-c', 'core.autocrlf=false',
-           '-c', 'core.longpaths=true', *args]  # paths over 260 characters, as on GitHub's Windows runners
-    result = subprocess.run(cmd, cwd=cwd, env={**git_env(), **(env or {})}, capture_output=True, timeout=timeout,
+    result = subprocess.run(git_command(args), cwd=cwd, env={**git_env(), **(env or {})}, capture_output=True, timeout=timeout,
                             stdin=subprocess.DEVNULL, creationflags=NO_WINDOW)
     if check and result.returncode != 0:
         raise GitError(f'git {args[0]} failed: {result.stderr.decode(errors="replace").strip()[:300]}')
