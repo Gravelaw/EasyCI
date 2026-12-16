@@ -54,7 +54,7 @@ if args and args[0] == 'api':
                     return info
                 tar.add(folder, f'{owner}-{repo}-{sha[:7]}', filter=mode)
             else:
-                data = b"name: fake\nruns:\n  using: node20\n  main: index.js\n"
+                data = b"name: fake\nruns:\n  using: docker\n  image: Dockerfile\n"
                 info = tarfile.TarInfo(f'{owner}-{repo}-{sha[:7]}/action.yml')
                 info.size = len(data)
                 tar.addfile(info, io.BytesIO(data))

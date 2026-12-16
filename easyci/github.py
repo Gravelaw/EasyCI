@@ -174,7 +174,9 @@ def desired(run):
             text = f'skipped ({job.get("reason") or "condition false"}) · run {rid}'
         elif job.get('state') == 'failed':
             step = job.get('failed_step') or {}
-            text = f'failed at step {step.get("index", "?")}/{job.get("steps_total", "?")} {step.get("name", "")} · run {rid}'
+            number = str(step.get('index', '?'))
+            where = '' if number.startswith(('pre-', 'post-')) else f' at step {number}/{job.get("steps_total", "?")}'
+            text = f'failed{where or " in"} {step.get("name", "")} · run {rid}'
         else:
             text = f'{job.get("state")}: {job.get("reason") or ""} · run {rid}'
         out.append((f'easyci/{job["name"]}{suffix}', state, text))

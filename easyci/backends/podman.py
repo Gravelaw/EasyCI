@@ -15,6 +15,8 @@ import shlex
 
 from easyci.backends.wsl import Wsl, shell_words, to_linux, wsl_run
 
+NODE_ROOT = '/opt/easyci/node'  # as in easyci.actions.node
+
 HEALTH = re.compile(r'--(health-cmd|health-interval|health-timeout|health-retries|health-start-period)[ =]'
                     r'(?:"([^"]*)"|\'([^\']*)\'|(\S+))')
 
@@ -132,6 +134,8 @@ class Podman(Wsl):
             mounts = []
             for path in {posixpath.dirname(ws), to_linux(job_dir)}:
                 mounts += ['-v', f'{path}:{path}']
+            if self.exists(NODE_ROOT):  # the Node that runs JavaScript actions, also in an image without one
+                mounts += ['-v', f'{NODE_ROOT}:{NODE_ROOT}:ro']
             args = ['run', '-d', '--name', cname, '--network', net, *mounts, '-w', ws, '--entrypoint', 'tail',
                     *publish_args(container.get('ports'))]  # the job container's own ports, as for services
             for key, value in (container.get('env') or {}).items():
@@ -169,32 +173,40 @@ class Podman(Wsl):
             pass
         return out
 
-    def start(self, shell, body, env, cwd, job_dir, index):
+    def start(self, shell, body, env, cwd, job_dir, index, command=None, words=None, parts=None):
         if not self.container:
-            return super().start(shell, body, env, cwd, job_dir, index)
+            return super().start(shell, body, env, cwd, job_dir, index, command=command, words=words, parts=parts)
         # Inside the job container: the same wrapper, but the script runs via `podman exec`.
         names = sorted(k for k in env if re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', k))
         exec_env = ' '.join(f'-e {k}' for k in names)
         script_path = shlex.quote(to_linux(f'{job_dir}/steps/{index}.sh'))
         # $GITHUB_PATH entries (EASYCI_PATH_PREPEND) go in front of the image's own PATH.
         prepend = 'if [ -n "$EASYCI_PATH_PREPEND" ]; then PATH="$EASYCI_PATH_PREPEND:$PATH"; export PATH; fi; '
-        if shell == 'bash':  # as on GitHub: bash when the image has it, otherwise sh
+        if shell == 'bash' and not words:  # as on GitHub: bash when the image has it, otherwise sh
             run = ("sh -c '" + prepend + "if command -v bash >/dev/null 2>&1; then "
                    "exec bash --noprofile --norc -eo pipefail \"$0\"; else exec sh -e \"$0\"; fi' " + script_path)
         else:
             path = to_linux(f'{job_dir}/steps/{index}.sh')
-            words = shell_words(shell, self.script_link(job_dir, index) if ' ' in path and '{0}' in shell else path)
-            run = "sh -c '" + prepend + "exec \"$0\" \"$@\"' " + ' '.join(map(shlex.quote, words))
+            words = words or shell_words(shell, self.script_link(job_dir, index) if ' ' in path and '{0}' in shell else path)
+            # An action's variables go to `env` as arguments: some shells drop names with a hyphen.
+            own = '' if parts is None else 'env "${own[@]}" '
+            run = "sh -c '" + prepend + "exec \"$0\" \"$@\"' " + own + ' '.join(map(shlex.quote, words))
         wrapped = f'exec podman exec -i {exec_env} -w {shlex.quote(cwd)} {self.container} {run}'
+        if parts is not None:
+            wrapped = self.unpack_own(parts) + wrapped
         # The wrapper itself runs in the distro: give it a folder that exists there (the job folder).
         # The step's working directory, which may exist only in the image, is applied by `podman exec -w`.
-        return super().start(shell, body, env, to_linux(str(job_dir)), job_dir, index, command=wrapped)
+        return super().start(shell, body, env, to_linux(str(job_dir)), job_dir, index, command=wrapped, parts=parts)
 
     def kill(self, proc):
         if self.container:  # stop everything the step started inside the container, but keep the
             # container itself (restarted, mounts intact) so on_kill and cleanup still run in it
             self.podman(['restart', '-t', '0', self.container], timeout=120)
         super().kill(proc)
+
+    def runs_in_container(self, program):
+        """Whether the job's image can run a program (`<program> --version`)."""
+        return self.podman(['exec', self.container, program, '--version'], timeout=120)[0] == 0
 
     def probe_in_container(self, tools):
         """Tool versions inside the job container (setup-* steps are checked against the image)."""

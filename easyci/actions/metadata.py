@@ -65,7 +65,7 @@ def find(folder):
 
 
 def load(folder, label=None):
-    """{'file', 'name', 'inputs': {name: {'default', 'required'}}, 'outputs', 'kind',
+    """{'file', 'name', 'inputs': {name: {'default', 'required', 'order'}}, 'outputs', 'kind',
     'using', 'runtime', 'warnings', 'runs'} for the action in folder."""
     label = label or str(folder)
     path = find(folder)
@@ -109,7 +109,7 @@ def parse(data, path, label):
         if isinstance(default, (dict, list)):
             raise MetadataError(f'action_metadata_invalid:{label}', f'the default of input `{name}` of {label} is not text')
         inputs[str(name)] = {'default': None if default is None else expr.to_str(default),
-                             'required': bool(spec.get('required', False))}
+                             'required': bool(spec.get('required', False)), 'order': len(inputs)}
     outputs = {str(k): (v if isinstance(v, dict) else {}) for k, v in (doc.get('outputs') or {}).items()}
     result = {'file': str(path), 'name': doc.get('name'), 'inputs': inputs, 'outputs': outputs, 'runs': runs,
               'using': using, 'warnings': []}
@@ -118,6 +118,9 @@ def parse(data, path, label):
         if not runs.get('main'):
             raise MetadataError(f'action_metadata_invalid:{label}', f'{path.name} of {label} has no `runs.main`')
         result.update(kind='node', runtime=NODE_RUNTIME)
+        for key in ('pre', 'main', 'post', 'pre-if', 'post-if'):
+            if isinstance(runs.get(key), (dict, list)):
+                raise MetadataError(f'action_metadata_invalid:{label}', f'`runs.{key}` in {path.name} of {label} has the wrong type')
         if lowered != NODE_RUNTIME:
             result['warnings'].append(NODE_FORCED_WARNING.format(actions=label))
     elif lowered == 'composite':

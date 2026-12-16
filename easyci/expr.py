@@ -195,7 +195,8 @@ class Parser:
             if not _GITHUB_TOKEN['allowed']:
                 raise Unsupported('unsupported_expression:github.token')
         ok = ((head == 'github' and (rest in GITHUB or rest in GITHUB_RUNTIME)) or (head == 'env' and len(rest) <= 1) or
-              (head == 'runner' and rest in (('os',), ('arch',), ('temp',), ('name',), ('tool_cache',))) or
+              # runner.debug is empty, as on GitHub unless someone turned debug logging on.
+              (head == 'runner' and rest in (('os',), ('arch',), ('temp',), ('name',), ('tool_cache',), ('debug',))) or
               (head == 'inputs' and len(rest) <= 1) or
               (head == 'needs' and (len(rest) >= 3 and rest[1] == 'outputs' or len(rest) == 2 and rest[1] == 'result')) or
               # `steps`, `steps.x` and `steps.x.outputs` as a whole are for toJSON(...).

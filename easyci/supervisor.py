@@ -20,7 +20,7 @@ import urllib.parse
 import xml.sax.saxutils
 
 from easyci import backends, expr, github, launch, snapshot, store, submodules, workflow
-from easyci.actions import composite, plan as action_plan, protocol
+from easyci.actions import composite, metadata, node, plan as action_plan, protocol
 
 PATH_SEP = {True: ':', False: os.pathsep}  # wsl: Linux PATH; native: Windows PATH
 RESULT = {'passed': 'success', 'skipped': 'skipped', 'cancelled': 'cancelled'}
@@ -436,9 +436,19 @@ class Supervisor:
             problem = toolchain_problem(job, tool, probe)
             if problem:
                 return ('unsupported', *problem)
+        if any(step['kind'] == 'javascript' for step in action_plan.nested(job['steps'])) and not self.node(job['backend']):
+            return ('unsupported', f'action_node_missing:{job["backend"]}',
+                    f'Run: easyci setup --node --backend {job["backend"]}   (downloads Node.js {node.MAJOR} from nodejs.org)')
         if self.plan.get('gpu') == 'required' and not probe.get('nvidia-smi'):
             return 'unsupported', 'gpu_missing', f'nvidia-smi was not found on {job["backend"]}; install the GPU driver.'
         return None
+
+    def node(self, backend_id):
+        """The Node that runs JavaScript actions in a backend (looked for once per run), or None."""
+        known = self.__dict__.setdefault('_nodes', {})
+        if backend_id not in known:
+            known[backend_id] = node.executable(backend_id)
+        return known[backend_id]
 
     def run_job(self, job):
         jid, jr = job['id'], self.job_rec(job['id'])
@@ -629,12 +639,16 @@ class Supervisor:
         # $GITHUB_ENV and $GITHUB_PATH, also from inside composite actions.
         jc = types.SimpleNamespace(job=job, jr=jr, backend=backend, ws=ws, job_dir=job_dir, tmp=tmp, join=join,
                                    is_linux=is_linux, deadline=deadline, base_env=base_env, job_env=job_env,
-                                   extra_env={}, extra_path=[], placed=set(), checkouts=[], job_status='success')
+                                   extra_env={}, extra_path=[], placed=set(), checkouts=[], job_status='success',
+                                   # actions: what later phases need of earlier ones, by step index
+                                   loaded={}, inner={}, state={}, posts=[], with_post=set(), old_node=[])
         frame = types.SimpleNamespace(ctx=ctx, steps=job['steps'], record=record, depth=0, over={}, status='success',
-                                      failed=None, deadline=None)
+                                      failed=None, deadline=None, allowed=False)
         self.annotations = []
         try:
-            ended = self.run_sequence(jc, frame)
+            ended = self.run_phases(jc, frame)
+            if jc.old_node:
+                self.annotate('warning', metadata.NODE_FORCED_WARNING.format(actions=', '.join(dict.fromkeys(jc.old_node))))
         finally:
             if self.annotations:
                 store.write_json(job_dir / 'annotations.json', [
@@ -655,12 +669,135 @@ class Supervisor:
         path = {'EASYCI_PATH_PREPEND': PATH_SEP[jc.is_linux].join(jc.extra_path)} if jc.extra_path else {}
         return {**jc.base_env, **jc.job_env, **jc.extra_env, **(over or {}), **path}
 
-    def run_sequence(self, jc, frame):
-        """Run a job's steps, or the steps of one composite action (frame.depth > 0). frame.status and
+    def run_phases(self, jc, frame):
+        """A job's steps with the `pre` phases of its actions before them and the `post` phases after
+        (RT-NODE-3). Returns (state, reason) when the job must end early, else None; then, as for steps
+        with `if: always()`, no `post` runs."""
+        own = [step for step in frame.steps if step['index'] == 0]  # `setup:` of easyci.yml: part of the machine
+        ended = self.run_sequence(jc, frame, own) if own else None
+        for step in frame.steps:
+            ended = ended or self.run_pre(jc, frame, frame, step)
+        ended = ended or self.run_sequence(jc, frame, [step for step in frame.steps if step['index'] != 0])
+        while jc.posts and not ended:
+            ended = self.run_post(jc, frame, *jc.posts.pop())
+        return ended
+
+    def run_pre(self, jc, top, frame, step):
+        """Run a step's `pre`, whatever its `if:` says, as GitHub does. For a composite action: those of the
+        actions inside it, in order."""
+        if step['kind'] not in ('composite', 'javascript') or not action_plan.has_phase(step, 'pre'):
+            return None
+        if step['kind'] == 'javascript':
+            return self.run_phase(jc, top, frame, step, 'pre')
+        self.note_post(jc, frame, step)
+        self.refresh(jc, top, frame, step)
+        try:
+            folder, planned = self.load_action(jc, frame, step, {})
+        except composite.ActionError as error:
+            return self.phase_error(top, step, error)
+        inner = self.inner_frame(jc, frame, step, folder, planned)
+        for nested in inner.steps:
+            ended = self.run_pre(jc, top, inner, nested)
+            if ended:
+                return ended
+        return None
+
+    def note_post(self, jc, frame, step):
+        """Remember, the first time a phase of a step really starts, that it may have a `post`: they run in
+        the opposite order. One inside a composite action runs in that action's turn."""
+        if step['index'] not in jc.with_post:
+            jc.with_post.add(step['index'])
+            if frame.depth == 0:
+                jc.posts.append((frame, step))
+
+    def run_post(self, jc, top, frame, step):
+        folder, planned = jc.loaded.get(step['index'], (None, None))
+        if planned is None:  # its `pre` or `main` never got as far as having the action
+            return None
+        if planned['kind'] == 'javascript':
+            return self.run_phase(jc, top, frame, step, 'post') if 'post' in planned['runs'] else None
+        # Inputs and `env:` may read what has changed since, such as job.status; the action's own `steps` stay.
+        self.refresh(jc, top, frame, step)
+        before, inner = jc.inner.get(step['index']), self.inner_frame(jc, frame, step, folder, planned)
+        if before:
+            inner.ctx['steps'] = before.ctx['steps']
+        for nested in reversed(inner.steps):
+            ended = self.run_post(jc, top, inner, nested) if nested['index'] in jc.with_post else None
+            if ended:
+                return ended
+        return None
+
+    def refresh(self, jc, top, frame, step):
+        """Bring a frame's contexts up to date for a `pre` or `post` of one of its steps."""
+        jc.job_status = top.status
+        names = dict(zip((str(s['index']) for s in top.steps), protocol.action_names(top.steps)))
+        frame.ctx.update(status=top.status, env={**jc.job_env, **jc.extra_env, **frame.over},
+                         job={**frame.ctx['job'], 'status': top.status},
+                         github={**frame.ctx['github'], 'action': names[str(step['index']).partition('.')[0]]})
+
+    def phase_error(self, top, step, error):
+        for message in error.messages:
+            self.annotate('failure', message)
+        if error.terminal:
+            return 'failed', error.terminal
+        top.status = 'failure'
+        top.failed = top.failed or {'index': step['index'], 'name': step['name'], 'exit_code': None}
+        return None
+
+    def run_phase(self, jc, top, frame, step, phase):
+        """Run the `pre` or `post` of one JavaScript action; a failure fails the job."""
+        index, jr = f'{phase}-{step["index"]}', jc.jr
+        if self.cancelled():
+            return 'cancelled', 'cancelled'
+        self.refresh(jc, top, frame, step)
+        ctx = frame.ctx
+        try:
+            folder, planned = jc.loaded.get(step['index']) or self.load_action(jc, frame, step, {})
+        except composite.ActionError as error:
+            return self.phase_error(top, step, error)
+        jc.loaded[step['index']] = folder, planned
+        rec = {'index': index, 'name': self.mask(f'{phase.title()} {expr.to_str(expr.interpolate(step["name"], ctx))}'),
+               'kind': 'javascript', 'started_at': store.iso()}
+        top.record.append(rec)
+        # Unlike a step's `if:`, these have no success() of their own; the default is always(). Like it,
+        # they see the step's own `env:`.
+        cond_ctx = {**ctx, 'env': {**ctx['env'], **expr.interpolate(step.get('env') or {}, ctx)}}
+        if not expr.truthy(expr.evaluate(expr.parse_condition(planned['runs'].get(f'{phase}-if', 'always()')), cond_ctx)):
+            rec['outcome'] = rec['conclusion'] = 'skipped'
+            return None
+        self.note_post(jc, frame, step)
+        jr.update(current_step_name=rec['name'])
+        self.save()
+        self.marker(f'step {index}: {rec["name"]}')
+        started = time.time()
+        ok, result = self.javascript(jc, frame, step, folder, planned, phase)
+        rec.update(outcome='success' if ok else result.get('outcome', 'failure'), exit_code=result.get('exit_code'),
+                   finished_at=store.iso(), elapsed_s=round(time.time() - started, 1))
+        self.marker(f'step {index} {rec["outcome"]}'
+                    f'{"" if rec["exit_code"] is None else f" (exit {rec["exit_code"]})"} after {rec["elapsed_s"]}s')
+        jc.extra_env.update(result.get('env', {}))
+        jc.extra_path[:0] = list(reversed(result.get('path', [])))
+        self.step_env = self.environment(jc)
+        ends = result.get('terminal') or result.get('outcome') in ('timed_out', 'cancelled', 'stalled')
+        allowed = not ends and (step.get('continue_on_error') or frame.allowed)
+        rec['conclusion'] = 'success' if ok or allowed else rec['outcome']
+        if ok or allowed:
+            return None
+        top.status = 'failure'
+        top.failed = top.failed or {'index': index, 'name': rec['name'], 'exit_code': rec['exit_code']}
+        jr['failed_step'] = {k: v for k, v in top.failed.items() if k != 'exit_code'}
+        if result.get('terminal'):
+            return 'failed', result['terminal']
+        return {'timed_out': ('timed_out', 'timeout'), 'cancelled': ('cancelled', 'cancelled'),
+                'stalled': ('failed', 'stalled')}.get(result.get('outcome'))
+
+    def run_sequence(self, jc, frame, steps=None):
+        """Run a job's steps (or `steps`, a part of them), or the steps of one composite action (frame.depth > 0). frame.status and
         frame.failed tell how it went; returns (state, reason) when the whole job must end, else None."""
         jr, ctx, top = jc.jr, frame.ctx, frame.depth == 0
-        for step, action_name in zip(frame.steps, protocol.action_names(frame.steps)):
-            index = step['index']
+        names = {step['index']: name for step, name in zip(frame.steps, protocol.action_names(frame.steps))}
+        for step in frame.steps if steps is None else steps:
+            index, action_name = step['index'], names[step['index']]
             rec = {'index': index, 'name': step['name'], 'kind': step['kind'], 'started_at': store.iso()}
             frame.record.append(rec)
             if top:
@@ -774,20 +911,63 @@ class Supervisor:
         if reads_token and self.plan.get('github_token') == 'env' and not os.environ.get('GITHUB_TOKEN'):
             raise composite.ActionError([f'{step["uses"]} reads github.token; github_token: env needs GITHUB_TOKEN in '
                                          'the environment that runs the job.'], terminal='missing_env:GITHUB_TOKEN')
-        if not found['same_as_plan']:
+        if not found['same_as_plan'] and step['index'] not in jc.loaded:
             self.marker(f'{step["uses"]}: running the workspace\'s copy, which differs from the tested commit\'s')
         return folder, planned
 
-    def composite_step(self, jc, frame, step, rec):
-        """Run a composite action: its steps, with their own `inputs` and `steps` contexts, then its
-        outputs (RT-COMP)."""
-        ctx = frame.ctx
+    def action_step(self, jc, frame, step, rec):
+        """The `main` phase of a step that uses a composite or JavaScript action."""
         try:
             folder, planned = self.load_action(jc, frame, step, rec)
         except composite.ActionError as error:
             for message in error.messages:
                 self.annotate('failure', message)
             return False, {'terminal': error.terminal}
+        jc.loaded[step['index']] = folder, planned
+        rec['kind'] = planned['kind']  # a `./` action may have become the other kind since the plan
+        self.note_post(jc, frame, step)
+        if planned['kind'] == 'javascript':
+            return self.javascript(jc, frame, step, folder, planned, 'main')
+        return self.composite_step(jc, frame, step, rec, folder, planned)
+
+    def javascript(self, jc, frame, step, folder, planned, phase):
+        """Run one phase of a JavaScript action on EasyCI's own Node (RT-NODE, RT-IN-1, RT-FILE-4)."""
+        ctx, action, runs = frame.ctx, step['action'], planned['runs']
+        if phase != 'pre' and 'pre' in runs and action['kind'] == 'local':
+            self.annotate('warning', f"`pre` execution is not supported for local action from '{step['uses']}'")
+        program = self.node(jc.job['backend'])
+        if program and getattr(jc.backend, 'container', None) and not jc.backend.runs_in_container(program):
+            self.annotate('failure', f'the image {jc.job["container"]["image"]} cannot run Node.js {node.MAJOR} '
+                                     '(for example because it is based on Alpine), so EasyCI cannot run this action in it')
+            program = None
+        if not program:  # found out now for an action that an earlier step changed, else in check_job
+            return False, {'terminal': f'action_node_missing:{jc.job["backend"]}'}
+        over = {**frame.over, **expr.interpolate(step.get('env') or {}, ctx)}
+        step_ctx = {**ctx, 'env': {**ctx['env'], **over}}
+        inputs, warnings = composite.inputs(planned['inputs'], expr.interpolate(step.get('with') or {}, step_ctx),
+                                            {k: v for k, v in step_ctx.items() if k != 'inputs'})
+        for message in warnings:
+            self.annotate('warning', message)
+        if runs['deprecated']:
+            jc.old_node.append(step['uses'])
+        remote = action['kind'] == 'remote'
+        github = {**ctx['github'], 'action_repository': f'{action["owner"]}/{action["repo"]}' if remote else '',
+                  'action_ref': action['ref'] if remote else ''}
+        files = protocol.create_files(jc.tmp)
+        env = {**self.environment(jc, over), **protocol.step_env(github),
+               **{n: jc.backend.to_backend_path(p) for n, p in files.items()}}
+        state = jc.state.setdefault(step['index'], {})
+        own = {**{metadata.input_variable(k): v for k, v in inputs.items()}, **{f'STATE_{k}': v for k, v in state.items()}}
+        index = step['index'] if phase == 'main' else f'{phase}-{step["index"]}'
+        self.step_env = env
+        proc = jc.backend.start_action([program, jc.join(folder, runs[phase])], own, env, jc.ws, jc.job_dir, index)
+        ok, result = self.finish(jc, frame, step, proc, files, self.commands(env))
+        state.update(result.pop('state'))
+        return ok, result
+
+    def inner_frame(self, jc, frame, step, folder, planned):
+        """The steps of a composite action with their own `inputs` and `steps` contexts (RT-COMP-1)."""
+        ctx = frame.ctx
         over = {**frame.over, **expr.interpolate(step.get('env') or {}, ctx)}
         step_ctx = {**ctx, 'env': {**ctx['env'], **over}}
         given = expr.interpolate(step.get('with') or {}, step_ctx)
@@ -798,7 +978,16 @@ class Supervisor:
         inner = types.SimpleNamespace(
             ctx={**ctx, 'github': {**ctx['github'], 'action_path': folder}, 'inputs': inputs, 'steps': {}},
             steps=planned['steps'], record=[], depth=frame.depth + 1, over=over, status='success', failed=None,
-            deadline=self.step_deadline(frame, step))
+            deadline=self.step_deadline(frame, step), allowed=frame.allowed or bool(step.get('continue_on_error')))
+        jc.loaded[step['index']], jc.inner[step['index']] = (folder, planned), inner
+        return inner
+
+    def composite_step(self, jc, frame, step, rec, folder, planned):
+        """Run a composite action's steps, then work out its outputs (RT-COMP)."""
+        if step['action']['kind'] == 'local' and any(action_plan.has_phase(s, 'pre') for s in planned['steps']):
+            self.annotate('warning', f"`pre` execution is not supported for local action from '{step['uses']}'")
+        inner = self.inner_frame(jc, frame, step, folder, planned)
+        over = inner.over
         rec['steps'] = inner.record
         ended = self.run_sequence(jc, inner)
         result = {'outputs': {}}
@@ -837,8 +1026,8 @@ class Supervisor:
     def run_step(self, jc, frame, step, rec):
         kind, index, ctx = step['kind'], step['index'], frame.ctx
         job, jr, backend, ws, job_dir, join = jc.job, jc.jr, jc.backend, jc.ws, jc.job_dir, jc.join
-        if kind == 'composite':
-            return self.composite_step(jc, frame, step, rec)
+        if kind in ('composite', 'javascript'):
+            return self.action_step(jc, frame, step, rec)
         env = self.environment(jc, frame.over)
         if kind == 'checkout':
             step_env = expr.interpolate(step.get('env') or {}, {**ctx, 'env': env})
@@ -939,10 +1128,18 @@ class Supervisor:
             if step.get('working_directory') else ''
         cwd = join(ws, workdir) if workdir else ws
         self.step_env = env
-        commands = self.commands(env)
         proc = backend.start(step['shell'], script, env, cwd, job_dir, index)
+        ok, result = self.finish(jc, frame, step, proc, files, self.commands(env))
+        result.pop('state')
+        if not ok and not result.get('outcome') and result['exit_code']:
+            self.annotate('failure', f'Process completed with exit code {result["exit_code"]}.')
+        return ok, result
+
+    def finish(self, jc, frame, step, proc, files, commands):
+        """Wait for a step's process, then read what it handed over through its output and files."""
+        job_dir = jc.job_dir
         self.beat['child'] = proc.info
-        outcome = self.watch(proc, backend, job, jr, jc.deadline, self.step_deadline(frame, step), commands)
+        outcome = self.watch(proc, jc.backend, jc.job, jc.jr, jc.deadline, self.step_deadline(frame, step), commands)
         self.beat['child'] = None
         self.scrub_scripts(job_dir)
         # Values handed to later steps must be the real ones; only persisted copies are masked.
@@ -950,15 +1147,14 @@ class Supervisor:
         for message in written['errors']:
             self.annotate('failure', message)
         result = {'exit_code': proc.popen.returncode, 'outputs': {**commands.outputs, **written['outputs']},
-                  'env': {**commands.env, **written['env']}, 'path': commands.path + written['path']}
+                  'env': {**commands.env, **written['env']}, 'path': commands.path + written['path'],
+                  'state': {**commands.state, **written['state']}}
         if written['summary']:
             with open(job_dir / 'summary.md', 'a', encoding='utf-8', newline='\n') as handle:
                 handle.write(self.mask(written['summary']).rstrip('\r\n') + '\n')
         if outcome:
             result['outcome'] = outcome
             return False, result
-        if proc.popen.returncode != 0:
-            self.annotate('failure', f'Process completed with exit code {proc.popen.returncode}.')
         return proc.popen.returncode == 0 and not written['failed'] and not commands.failed, result
 
     def reclaim_artifact(self, job_dir, name):

@@ -1,10 +1,12 @@
-"""The Node runtime JavaScript actions run on (docs/spec/RUNTIME.md, RT-NODE-1; slice R0).
+"""The Node runtime JavaScript actions run on (docs/spec/RUNTIME.md, RT-NODE-1).
 
 GitHub's runner runs every JavaScript action on Node 24 today (recorded 2026-12-05), so EasyCI
 provides one Node 24 per backend, separate from any Node the project itself uses:
 
 - `wsl:<distro>`: `/opt/easyci/node/<version>`, with `/opt/easyci/node/24` pointing at it;
-- `native`: `%EASYCI_HOME%/node/<version>-win-<arch>`, named by `%EASYCI_HOME%/node/24.json`.
+- `podman:<distro>`: the same as in `wsl:<distro>`; job containers see the folder read-only;
+- `native`: `%EASYCI_HOME%/node/<version>-win-<arch>`, named by `%EASYCI_HOME%/node/24.json`, or the
+  executable named by the variable `EASYCI_NODE` (for tests).
 
 Installing downloads the official build from nodejs.org and checks it against the SHA256 sum
 nodejs.org publishes for that release before unpacking it. It is only done when the user agrees
@@ -86,6 +88,8 @@ def pointer_path():
 
 def native_node():
     """Path of the native Node 24 executable EasyCI installed, or None."""
+    if os.environ.get('EASYCI_NODE'):
+        return pathlib.Path(os.environ['EASYCI_NODE'])
     info = store.read_json(pointer_path())
     exe = pathlib.Path(info['path']) / ('node.exe' if os.name == 'nt' else 'bin/node') if info else None
     return exe if exe and exe.is_file() else None
@@ -94,7 +98,7 @@ def native_node():
 def probe(backend_id):
     """The Node version (`v24.x.y`) EasyCI provides in a backend, or None."""
     kind, _, distro = backend_id.partition(':')
-    if kind == 'wsl':
+    if kind in ('wsl', 'podman'):
         distro = distro or wsl.default_distro()
         if not distro:
             return None  # setup then reaches install(), which says how to name a distro
@@ -109,8 +113,16 @@ def probe(backend_id):
     return None
 
 
+def executable(backend_id):
+    """The path, in a backend, of the Node that runs its JavaScript actions, or None."""
+    if backend_id in ('native', 'fake'):
+        return str(native_node() or '') or None
+    version = probe(backend_id)
+    return f'{WSL_ROOT}/{MAJOR}/bin/node' if version and version.startswith(f'v{MAJOR}.') else None
+
+
 def supported(backend_id):
-    return backend_id.partition(':')[0] in ('wsl', 'native')
+    return backend_id.partition(':')[0] in ('wsl', 'podman', 'native')
 
 
 # ---- installing ----------------------------------------------------------------------------------
@@ -136,7 +148,7 @@ def wsl_install_script(version, arch, sha256):
     ])
 
 
-def install_wsl(distro, fetch=http_get, runner=None):
+def install_wsl(distro, fetch=http_get, runner=None, kind='wsl'):
     runner = runner or wsl.wsl_run
     code, machine = runner(distro, 'uname -m', timeout=60)
     arch = linux_arch(machine) if code == 0 else None
@@ -158,7 +170,7 @@ def install_wsl(distro, fetch=http_get, runner=None):
     if code != 0 or not last[0].startswith('v'):
         raise NodeError(f'installing Node.js {version} in {distro} failed: {(text or "").strip()[-400:]}',
                         f'Check that {WSL_ROOT} is writable in {distro} (EasyCI distros run as root), then run again.')
-    return {'backend': f'wsl:{distro}', 'version': last[0], 'path': f'{WSL_ROOT}/{version}', 'sha256': sha}
+    return {'backend': f'{kind}:{distro}', 'version': last[0], 'path': f'{WSL_ROOT}/{version}', 'sha256': sha}
 
 
 def install_native(fetch=http_get):
@@ -199,11 +211,11 @@ def install_native(fetch=http_get):
 
 def install(backend_id, fetch=http_get):
     kind, _, distro = backend_id.partition(':')
-    if kind == 'wsl':
+    if kind in ('wsl', 'podman'):
         distro = distro or wsl.default_distro()
         if not distro:
             raise NodeError('there is no default WSL distro', 'Name one: easyci setup --node --backend wsl:<distro>')
-        return install_wsl(distro, fetch=fetch)
+        return install_wsl(distro, fetch=fetch, kind=kind)
     if kind == 'native':
         return install_native(fetch=fetch)
     raise NodeError(f'Node for JavaScript actions is not provided for {backend_id} yet',

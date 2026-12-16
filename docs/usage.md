@@ -220,12 +220,12 @@ stay empty, as on GitHub.
 - On `native`, symbolic links inside a submodule become small text files; the log says so. A symbolic link
   in your project itself still stops the run (`unsupported_tree:symlink <path>`).
 
-### Coming: JavaScript and Docker actions
+### JavaScript actions
 
-EasyCI is gaining its own runtime for GitHub's actions. Composite actions run today; JavaScript and
-Docker actions, other than those in the list above, make a job unsupported for now, also when a
-composite action uses them. One part can be prepared already: the Node.js 24 that JavaScript actions run on (GitHub
-runs every JavaScript action on Node 24 today), kept apart from any Node your project uses.
+Most actions on GitHub's Marketplace are JavaScript, for example `actions/github-script`. EasyCI runs
+them as GitHub does: `pre` before the first step, `main` in its place and `post` after the last step, on
+Node.js 24 (GitHub runs every JavaScript action on Node 24 today). That Node is EasyCI's own, apart from
+any Node your project uses, and is installed once for each backend:
 
 ```
 easyci setup --node            # for the backends the project's jobs use; asks before downloading
@@ -235,6 +235,21 @@ easyci setup --node --backend wsl:my-distro --yes
 It downloads the official build from nodejs.org (about 30 MB), checks it against the SHA256 sum
 nodejs.org publishes, and installs it in `/opt/easyci/node/` in a WSL distro or in
 `%EASYCI_HOME%\node\` for `native`. `easyci doctor --repo .` shows whether each backend has it.
+
+Without it, a job that uses a JavaScript action is unsupported (`action_node_missing:<backend>`).
+
+- **GitHub's token.** Many actions read `github.token` unless you give them another one. Such a job needs the
+  `github_token` setting below. With `github_token: env` the action gets your own token and can do on
+  GitHub whatever that token allows, such as posting comments, so use it only with actions you trust to.
+- **GitHub's services.** There is no cache or artifact service for actions yet. An action that only speeds
+  things up with the cache goes on without it; one that uploads artifacts itself fails. A few that do nothing
+  but talk to such a service (`github/codeql-action`, `actions/attest`, `actions/deploy-pages`, ...) are
+  reported unsupported.
+- **After a cancel or time limit** no `post` runs; EasyCI stops everything the job left running.
+- **Job containers.** The action runs inside the image, which must be able to run the official Node.js build.
+  Images based on Alpine cannot, and the job then fails with `action_node_missing`.
+
+Docker actions are not run yet: they make a job unsupported, also when a composite action uses them.
 
 ## `easyci.yml`
 

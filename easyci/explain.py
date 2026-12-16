@@ -22,6 +22,7 @@ REASONS = {'cancelled': 'you asked to stop it', 'stalled': 'nothing was printed 
            'busy': 'the machine was busy and --no-queue was given'}
 
 ACTION_REASONS = {
+    'action_node_missing:': 'JavaScript actions need a Node 24 of their own, which is not installed in {}',
     'submodule_unavailable:': 'the submodule {} could not be fetched',
     'action_not_found:': 'the action {} was not found on GitHub (check its name and ref, and `gh auth status`)',
     'action_download_failed:': 'the action {} could not be downloaded (check the network and `gh auth status`)',
@@ -116,7 +117,7 @@ def plain(run, gh=None, behind_job=None):
                     f'{job.get("stall_minutes")} minutes. {github_clause(run, gh)}')
         if job and job.get('failed_step'):
             step = job['failed_step']
-            return (f'Checks failed: {job["name"]} stopped at step {step["index"]} (`{step["name"]}`). '
+            return (f'Checks failed: {job["name"]} stopped {at(place(step))} (`{step["name"]}`). '
                     f'Run `easyci explain {rid}` for details. {github_clause(run, gh)}')
         return f'Checks failed: {(job or {}).get("reason") or run.get("reason")}. Run `easyci explain {rid}` for details.'
     if state == 'unsupported':
@@ -136,13 +137,25 @@ def plain(run, gh=None, behind_job=None):
     return f'Unknown state {state}.'
 
 
+def at(text):
+    return f'at {text}' if text.startswith('step') else text
+
+
+def place(step, total=None):
+    """Where a failed step was: `step 3 of 5`, or the part an action runs around the job's steps."""
+    phase = str(step['index']).partition('-')[0]
+    if phase in ('pre', 'post'):
+        return 'before the first step' if phase == 'pre' else 'after the last step'
+    return f'step {step["index"]}' + (f' of {total}' if total else '')
+
+
 def log_section(text, index):
     """Lines printed by step `index` (between its marker and the next step marker)."""
     out, inside = [], False
     for line in text.splitlines():
-        match = re.match(r'##\[easyci\] step (\d+)(/| )', line)
+        match = re.match(r'##\[easyci\] step (\d+|(?:pre|post)-[\d.]+)(/|:| )', line)  # `pre` and `post` of actions
         if match:
-            inside = int(match.group(1)) == index and match.group(2) == '/'
+            inside = match.group(1) == str(index) and match.group(2) != ' '
             continue
         if inside:
             out.append(line)
@@ -176,8 +189,8 @@ def explain(rd, run, plan):
     elif step:
         last = excerpt[-1] if excerpt else '(no output)'
         how = REASONS.get(bad.get('reason'), '')
-        summary = (f'The job {bad["name"]} {"stopped" if how else "failed"} at step {step["index"]} of '
-                   f'{bad.get("steps_total", "?")} (`{command or step["name"]}`){" because " + how if how else ""}. '
+        summary = (f'The job {bad["name"]} {"stopped" if how else "failed"} '
+                   f'{at(place(step, bad.get("steps_total", "?")))} (`{command or step["name"]}`){" because " + how if how else ""}. '
                    f'The last line says: {last}')
         if command and pstep.get('kind') == 'run':
             suggestions.append(f'Run `{command}` in the project and look at the first red line.')

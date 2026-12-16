@@ -91,9 +91,9 @@ class Metadata(unittest.TestCase):
         meta = metadata.load(self.write(
             'inputs:\n  python-version:\n    default: "3.13"\n  flag:\n    default: true\n  must:\n    required: true\n'
             'runs:\n  using: node24\n  main: i.js\n', name='action.yaml'))
-        self.assertEqual(meta['inputs'], {'python-version': {'default': '3.13', 'required': False},
-                                          'flag': {'default': 'true', 'required': False},
-                                          'must': {'default': None, 'required': True}})
+        self.assertEqual(meta['inputs'], {'python-version': {'default': '3.13', 'required': False, 'order': 0},
+                                          'flag': {'default': 'true', 'required': False, 'order': 1},
+                                          'must': {'default': None, 'required': True, 'order': 2}})
         self.assertEqual(metadata.input_variable('python-version'), 'INPUT_PYTHON-VERSION')
         self.assertEqual(metadata.input_variable('my input'), 'INPUT_MY_INPUT')
 
@@ -235,8 +235,10 @@ class Node(ecsupport.EasyCITest):
             code, doc, _ = self.call('setup', '--node', '--backend', 'wsl:d')
             self.assertEqual((code, doc['data']['node'][0]['installed']), (0, False))
             inst.assert_not_called()
-        code, doc, _ = self.call('setup', '--node', '--backend', 'podman:x', '--yes')
-        self.assertIn('skipped', doc['data']['node'][0])
+        done = {'backend': 'podman:x', 'version': 'v24.22.1', 'path': '/opt/easyci/node/v24.22.1', 'sha256': 'c'}
+        with mock.patch.object(node, 'probe', return_value=None), mock.patch.object(node, 'install_wsl', return_value=done) as inst:
+            code, doc, _ = self.call('setup', '--node', '--backend', 'podman:x', '--yes')
+            self.assertEqual((code, inst.call_args.args, inst.call_args.kwargs['kind']), (0, ('x',), 'podman'))
 
     def test_no_default_distro_gives_the_fix_not_an_internal_error(self):
         with mock.patch.object(node.wsl, 'default_distro', return_value=None), \

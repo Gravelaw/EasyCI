@@ -6,14 +6,16 @@ usage: python tests/conformance/run_easyci.py [--linux wsl:<distro>] [--only lin
 
 Runs the jobs listed in JOBS at the `main` commit of this repository with a private EASYCI_HOME, never
 reports to GitHub, and prints every difference compare.py finds. The remote action the workflows use
-is downloaded through `gh`. Both sides need a `node` for the observer: on Linux the one
-`easyci setup --node` installs is put on PATH. Its version is not compared, as it is the machine's own.
+is downloaded through `gh`. The observer needs a `node`: on Linux the one `easyci setup --node` installs is
+put on PATH, on Windows the machine's own is used, also for the actions themselves (EASYCI_NODE). Its
+version is not compared.
 Exit code 0 means no difference.
 """
 import argparse
 import json
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -25,9 +27,9 @@ sys.path.insert(0, str(HERE))
 import compare  # noqa: E402
 import record  # noqa: E402
 
-# workflow -> the jobs EasyCI's runtime covers so far (JavaScript actions: slice R2; Docker: R4)
+# workflow -> the jobs EasyCI's runtime covers so far (Docker actions: slice R4)
 JOBS = {'conformance-protocol.yml': ['protocol'],
-        'conformance-actions.yml': ['composite', 'self-without-checkout']}
+        'conformance-actions.yml': ['javascript', 'composite', 'self-without-checkout']}
 IGNORED = ['node_major']
 CONFIG = '''version: 1
 backend: {linux}
@@ -44,7 +46,8 @@ SETUP = '''  {job}:
 
 def easyci(home, *args):
     result = subprocess.run([sys.executable, '-m', 'easyci', *args, '--json'], cwd=ROOT, capture_output=True,
-                            text=True, encoding='utf-8', env={**os.environ, 'EASYCI_HOME': str(home), 'PYTHONPATH': str(ROOT)})
+                            text=True, encoding='utf-8', env={'EASYCI_NODE': shutil.which('node') or '', **os.environ, 'EASYCI_HOME': str(home),
+                                                           'PYTHONPATH': str(ROOT)})
     try:
         return json.loads(result.stdout)
     except ValueError:
