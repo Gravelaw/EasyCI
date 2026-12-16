@@ -100,6 +100,25 @@ class Native:
             store.make_writable_and_remove(dest)
         snapshot.clone_bundle(bundle, dest, commit, tree, refs)
 
+    def runner_root(self, rd, run_id, job):
+        """The folder the job's copies of its actions go under (`_actions`), next to its workspace."""
+        return str(pathlib.Path(rd) / 'workspace' / f'.{job}')
+
+    def tool_cache(self):
+        return str(store.home() / 'tool-cache')
+
+    def unpack(self, archive, dest):
+        """Unpack an action's archive into dest, without its top folder."""
+        from easyci.actions import resolve
+        self.mkdirs(dest)
+        resolve.extract(pathlib.Path(archive).read_bytes(), dest)
+
+    def read_file(self, path):
+        try:
+            return pathlib.Path(path).read_bytes()
+        except OSError:
+            return None
+
     def mkdirs(self, path):
         pathlib.Path(path).mkdir(parents=True, exist_ok=True)
 

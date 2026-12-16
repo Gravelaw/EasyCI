@@ -147,5 +147,7 @@ class EasyCITest(unittest.TestCase):
         out = {}
         for args in self.gh_calls():
             fields = dict(a.split('=', 1) for a in args if '=' in a)
+            if 'state' not in fields:  # a read, e.g. of an action's commit
+                continue
             out[fields['context']] = (fields['state'], fields['description'])
         return out

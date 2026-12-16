@@ -4,7 +4,7 @@ Supported: literals, `==` `!=` `<` `<=` `>` `>=` `!` `&&` `||`, parentheses, pro
 (`a.b`, `a['b']`, `a[0]`), the status functions `success()` `failure()` `always()` `cancelled()`,
 and `contains` `startsWith` `endsWith` `format` `join` `toJSON` `fromJSON` `hashFiles`.
 Contexts: `github` (the keys EasyCI fills in), `env`, `runner`, `needs`, `steps`, `matrix`,
-`strategy`, `job`. Anything else raises Unsupported with the expression text, never a guess.
+`strategy`, `job`, and `inputs` inside a composite action. Anything else raises Unsupported with the expression text, never a guess.
 """
 import contextlib
 import json
@@ -26,9 +26,16 @@ FUNCTIONS = {'contains': (2, 2), 'startsWith': (2, 2), 'endsWith': (2, 2), 'form
 GITHUB = {('sha',), ('ref',), ('ref_name',), ('ref_type',), ('head_ref',), ('base_ref',), ('repository',),
           ('repository_owner',), ('event_name',), ('server_url',), ('event', 'pull_request', 'head', 'sha'),
           ('event', 'pull_request', 'base', 'sha'), ('event', 'repository', 'default_branch'),
-          ('event', 'before'),
+          ('event', 'before'), ('api_url',), ('graphql_url',),
           # Parsed always; workflow.py refuses it unless easyci.yml sets github_token (none or env).
           ('token',)}
+# Known only while a job's steps run. Where they are read earlier (container settings, matrices, a
+# job's `if:`) they would silently be empty, so evaluating one without a value raises Unsupported.
+GITHUB_RUNTIME = {('workspace',), ('event_path',), ('job',), ('workflow',), ('workflow_ref',), ('workflow_sha',),
+                  ('run_id',), ('run_attempt',), ('action',), ('action_path',), ('action_ref',),
+                  ('action_repository',), ('action_status',)}
+# `inputs` exists only inside a composite action (RT-COMP-1), so it is parsed only where a caller
+# passes it in `extra`, or the evaluation context holds it.
 CONTEXTS = ('github', 'env', 'runner', 'needs', 'steps', 'matrix', 'strategy', 'job')
 CANONICAL = {name.lower(): name for name in (*STATUS, *FUNCTIONS)}
 # github.token: EasyCI has none of GitHub's, so the parser refuses it unless easyci.yml sets
@@ -71,8 +78,8 @@ def tokenize(text):
 
 
 class Parser:
-    def __init__(self, text):
-        self.text, self.tokens, self.i = text.strip(), tokenize(text), 0
+    def __init__(self, text, extra=()):
+        self.text, self.tokens, self.i, self.extra = text.strip(), tokenize(text), 0, tuple(extra)
 
     def fail(self):
         raise Unsupported(f'unsupported_expression:{self.text}')
@@ -176,7 +183,7 @@ class Parser:
             if low is None or len(args) < low or (high is not None and len(args) > high):
                 self.fail()
             return ('fn', value, tuple(args))
-        if value not in CONTEXTS:
+        if value not in CONTEXTS and value not in self.extra:
             self.fail()
         return ('ctx', (value,))
 
@@ -186,10 +193,12 @@ class Parser:
             _GITHUB_TOKEN['used'] = True
             if not _GITHUB_TOKEN['allowed']:
                 raise Unsupported('unsupported_expression:github.token')
-        ok = ((head == 'github' and rest in GITHUB) or (head == 'env' and len(rest) <= 1) or
-              (head == 'runner' and rest in (('os',), ('arch',), ('temp',), ('name',))) or
+        ok = ((head == 'github' and (rest in GITHUB or rest in GITHUB_RUNTIME)) or (head == 'env' and len(rest) <= 1) or
+              (head == 'runner' and rest in (('os',), ('arch',), ('temp',), ('name',), ('tool_cache',))) or
+              (head == 'inputs' and len(rest) <= 1) or
               (head == 'needs' and (len(rest) >= 3 and rest[1] == 'outputs' or len(rest) == 2 and rest[1] == 'result')) or
-              (head == 'steps' and (len(rest) == 3 and rest[1] == 'outputs' or
+              # `steps`, `steps.x` and `steps.x.outputs` as a whole are for toJSON(...).
+              (head == 'steps' and (len(rest) < 2 or len(rest) <= 3 and rest[1] == 'outputs' or
                                     len(rest) == 2 and rest[1] in ('outcome', 'conclusion'))) or
               head == 'matrix' or
               (head == 'strategy' and rest in (('job-index',), ('job-total',), ('fail-fast',), ('max-parallel',)))
@@ -198,8 +207,20 @@ class Parser:
             self.fail()
 
 
-def parse(text):
-    return Parser(text).parse()
+def parse(text, extra=()):
+    return Parser(text, extra).parse()
+
+
+def extra_contexts(ctx):
+    return ('inputs',) if 'inputs' in ctx else ()
+
+
+def runtime_references(node):
+    """The `github.<key>` values an expression reads that are only known while steps run."""
+    if node[0] == 'ctx':
+        return [f'github.{node[1][1]}'] if node[1][0] == 'github' and node[1][1:] in GITHUB_RUNTIME else []
+    children = node[2] if node[0] == 'fn' else [c for c in node[1:] if isinstance(c, tuple)]
+    return [name for child in children for name in runtime_references(child)]
 
 
 def condition_text(text):
@@ -208,21 +229,21 @@ def condition_text(text):
     return match.group(1) if match else text
 
 
-def parse_condition(text):
-    return parse(condition_text(text))
+def parse_condition(text, extra=()):
+    return parse(condition_text(text), extra)
 
 
-def check_template(value):
+def check_template(value, extra=()):
     """Raise Unsupported if any ${{ }} in value (recursively) is outside the language."""
     if isinstance(value, dict):
         for item in value.values():
-            check_template(item)
+            check_template(item, extra)
     elif isinstance(value, list):
         for item in value:
-            check_template(item)
+            check_template(item, extra)
     elif isinstance(value, str):
         for match in TEMPLATE.finditer(value):
-            parse(match.group(1))
+            parse(match.group(1), extra)
 
 
 def uses_status(node):
@@ -352,7 +373,7 @@ def call(name, args, ctx):
         sep = to_str(args[1]) if len(args) > 1 else ','
         return sep.join(to_str(v) for v in args[0]) if isinstance(args[0], list) else to_str(args[0])
     if name == 'toJSON':
-        return json.dumps(args[0], indent=2)
+        return json.dumps(args[0], indent=2, ensure_ascii=False)
     if name == 'fromJSON':
         try:
             return json.loads(to_str(args[0]))
@@ -369,6 +390,8 @@ def evaluate(node, ctx):
     if kind == 'lit':
         return node[1]
     if kind == 'ctx':
+        if node[1][0] == 'github' and node[1][1:] in GITHUB_RUNTIME and node[1][1] not in (ctx.get('github') or {}):
+            raise Unsupported(f'unsupported_expression:github.{node[1][1]} (only known while a step runs)')
         return lookup(ctx, node[1])
     if kind == 'index':
         return index(evaluate(node[1], ctx), evaluate(node[2], ctx))
@@ -394,7 +417,7 @@ def evaluate(node, ctx):
 
 def condition(text, ctx, default='success()'):
     """Evaluate an `if:`; without a status function GitHub implies success() && (...)."""
-    node = parse_condition(text if text not in (None, '') else default)
+    node = parse_condition(text if text not in (None, '') else default, extra_contexts(ctx))
     if not uses_status(node):
         node = ('and', ('call', 'success'), node)
     return truthy(evaluate(node, ctx))
@@ -406,7 +429,7 @@ def evaluate_value(value, ctx):
     if isinstance(value, str):
         full = TEMPLATE.fullmatch(value.strip())
         if full:
-            return evaluate(parse(full.group(1)), ctx)
+            return evaluate(parse(full.group(1), extra_contexts(ctx)), ctx)
         return interpolate(value, ctx)
     if isinstance(value, dict):
         return {k: evaluate_value(v, ctx) for k, v in value.items()}
@@ -417,7 +440,7 @@ def evaluate_value(value, ctx):
 
 def interpolate(value, ctx):
     if isinstance(value, str):
-        return TEMPLATE.sub(lambda m: to_str(evaluate(parse(m.group(1)), ctx)), value)
+        return TEMPLATE.sub(lambda m: to_str(evaluate(parse(m.group(1), extra_contexts(ctx)), ctx)), value)
     if isinstance(value, dict):
         return {k: interpolate(v, ctx) for k, v in value.items()}
     if isinstance(value, list):

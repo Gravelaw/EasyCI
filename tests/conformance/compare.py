@@ -29,8 +29,17 @@ KNOWN_DIFFERENCES = {
     'RUNNER_NAME': 'the name of GitHub\'s machine',
     'RUNNER_TRACKING_ID': 'internal to GitHub\'s hosted runners',
     'GITHUB_RETENTION_DAYS': 'GitHub\'s artifact retention setting',
-    'GITHUB_ARTIFACTS': 'an undocumented runner file; decided in slice R1',
-    'GITHUB_ARTIFACTS_LIST': 'an undocumented runner file; decided in slice R1',
+    'GITHUB_ARTIFACTS': 'an undocumented runner file; EasyCI does not set it',
+    'GITHUB_ARTIFACTS_LIST': 'an undocumented runner file; EasyCI does not set it',
+    # Facts of the GitHub repository, account or run that the local clone does not hold. EasyCI leaves
+    # them out instead of making them up, and `github.actor` and the like are unsupported expressions.
+    'GITHUB_ACTOR': 'who started the run on GitHub',
+    'GITHUB_ACTOR_ID': 'who started the run on GitHub',
+    'GITHUB_TRIGGERING_ACTOR': 'who started the run on GitHub',
+    'GITHUB_REPOSITORY_ID': 'a number only GitHub knows',
+    'GITHUB_REPOSITORY_OWNER_ID': 'a number only GitHub knows',
+    'GITHUB_REF_PROTECTED': 'GitHub\'s branch protection settings',
+    'GITHUB_RUN_NUMBER': 'GitHub\'s count of the workflow\'s runs',
     'ACTIONS_*': 'runtime services come in slice R3 (RT-SVC-1)',
 }
 CLAUSES = [  # observation name prefix -> clauses it checks

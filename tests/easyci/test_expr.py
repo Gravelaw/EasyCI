@@ -77,7 +77,7 @@ class ExpressionSubset(unittest.TestCase):
 
     def test_unsupported_is_named_not_guessed(self):
         for text in ('secrets.TOKEN', 'vars.X', 'inputs.y', 'github.actor', 'github.event.pull_request.title',
-                     'github.run_id', 'unknownFn(1)', "contains('a')", 'a < b < c', '1 < 2 < 3', 'github.event[0]',
+                     'github.run_number', 'unknownFn(1)', "contains('a')", 'a < b < c', '1 < 2 < 3', 'github.event[0]',
                      'runner.foo', 'steps.s.bar', 'strategy.nope', 'job.services'):
             with self.subTest(text=text):
                 with self.assertRaises(Unsupported) as ctx:

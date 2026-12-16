@@ -74,6 +74,52 @@ class RealHost(EasyCITest):
 PODMAN = os.environ.get('EASYCI_TEST_PODMAN_DISTRO')
 
 
+COMPOSITE_USES = """\
+on: push
+jobs:
+  j:
+    runs-on: ubuntu-latest
+%s    steps:
+      - uses: actions/checkout@v4
+      - {uses: ./act, id: a, with: {who: local}}
+      - {uses: $/act, id: b, with: {who: self}}
+      - {uses: acme/tools/act@v1, id: c, with: {who: remote}}
+      - run: test "${{ steps.a.outputs.o }}${{ steps.b.outputs.o }}${{ steps.c.outputs.o }}" = local-ranself-ranremote-ran
+      - run: test "$LAST" = remote
+"""
+COMPOSITE_ACTION = """\
+inputs: {who: {}}
+outputs: {o: {value: '${{ steps.s.outputs.o }}'}}
+runs:
+  using: composite
+  steps:
+    - {id: s, shell: sh, run: '"$GITHUB_ACTION_PATH/tool.sh" "${{ inputs.who }}" >> "$GITHUB_OUTPUT"'}
+    - {shell: sh, run: 'echo "LAST=${{ inputs.who }}" >> "$GITHUB_ENV"'}
+"""
+
+
+def run_composites(test, backend, container='', config=''):
+    """Local, `$/` and remote composite actions; `./tool.sh` only runs if its executable bit survived."""
+    tool = '#!/bin/sh\necho "o=$1-ran"\n'
+    files = {'act/action.yml': COMPOSITE_ACTION, 'act/tool.sh': tool}
+    for path, text in files.items():
+        target = test.tmp / 'actions' / 'acme' / 'tools' / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(text.encode())
+    repo = test.make_repo(COMPOSITE_USES % container, {**files, **({'easyci.yml': config} if config else {})})
+    test.git(repo, 'update-index', '--chmod=+x', 'act/tool.sh')
+    test.git(repo, 'commit', '-q', '-m', 'executable')
+    os.environ['FAKE_GH_ACTIONS'] = str(test.tmp / 'actions')
+    test.addCleanup(os.environ.pop, 'FAKE_GH_ACTIONS', None)
+    os.environ['FAKE_GH_EXECUTABLE'] = '.sh'
+    test.addCleanup(os.environ.pop, 'FAKE_GH_EXECUTABLE', None)
+    code, doc, _ = test.call('run', '--repo', repo, '--no-report', *backend)
+    test.assertEqual(code, 0, doc)
+    code, data = test.wait(doc['data']['run_id'], timeout=600)
+    rd = store.find_run(doc['data']['run_id'])
+    test.assertEqual((code, data['state']), (0, 'passed'), (rd / 'jobs/j/log.txt').read_text(encoding='utf-8'))
+
+
 @unittest.skipUnless(ENABLED and PODMAN, 'set EASYCI_INTEGRATION=1 and EASYCI_TEST_PODMAN_DISTRO=<a distro with podman>')
 class RealPodman(EasyCITest):  # Phase 3
     def setUp(self):
@@ -126,6 +172,9 @@ jobs:
         from easyci.backends import wsl
         code, text = wsl.wsl_run(PODMAN, f'podman ps -a --format "{{{{.Names}}}}" | grep -c easyci-{run_id.lower()} || true')
         self.assertEqual(text.strip(), '0', 'containers removed')
+
+    def test_composite_actions_in_a_job_container(self):
+        run_composites(self, (), '    container: docker.io/library/alpine:3.20\n', f'container_backend: podman:{PODMAN}\n')
 
     def containers(self, run_id):
         from easyci.backends import wsl
@@ -259,6 +308,9 @@ class RealWsl(EasyCITest):
         super().setUp()
         os.environ.pop('EASYCI_WSL', None)
         self.backend = f'wsl:{DISTRO}'
+
+    def test_composite_actions(self):
+        run_composites(self, ('--backend', self.backend))
 
     def test_postgres_service_as_a_non_root_default_user(self):
         # Review finding: runuser needs root. Run every service command as the distro's `nobody` user,

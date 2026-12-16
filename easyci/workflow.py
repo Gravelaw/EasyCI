@@ -6,6 +6,7 @@ import re
 import yaml
 
 from easyci import expr, store
+from easyci.actions import plan as action_plan
 from easyci.backends import version_matches  # noqa: F401 - re-exported for callers
 from easyci.expr import Unsupported
 
@@ -243,7 +244,8 @@ def github_context(inp):
     gh = {'sha': inp['commit'], 'ref': ref,
           'ref_name': short, 'ref_type': ref_type, 'repository': repository,
           'repository_owner': repository.split('/')[0] if '/' in repository else '', 'event_name': inp['event'],
-          'server_url': 'https://github.com', 'head_ref': '', 'base_ref': '',
+          'server_url': 'https://github.com', 'api_url': 'https://api.github.com',
+          'graphql_url': 'https://api.github.com/graphql', 'head_ref': '', 'base_ref': '',
           # github.token: never stored in the plan; the supervisor adds it at run time (github_token: env).
           'token': '',
           'event': {'repository': {'default_branch': default}}}
@@ -372,10 +374,11 @@ def plan_step(index, step, ctx):
         raise Unsupported(f'unsupported_step_key:{sorted(unknown)[0]}')
     if step.get('env') is not None and not isinstance(step['env'], dict):
         raise Unsupported(f'unsupported_expression:step env as one expression ({str(step["env"])[:60]})')
+    extra = ('inputs',) if ctx.get('composite') else ()  # a composite action's steps read its inputs
     for key in ('name', 'run', 'env', 'with', 'working-directory'):
-        expr.check_template(step.get(key))
+        expr.check_template(step.get(key), extra)
     if 'if' in step:
-        expr.parse_condition(step['if'])
+        expr.parse_condition(step['if'], extra)
     out = {'index': index, 'name': step_name(step), 'id': step.get('id'), 'if': step.get('if'),
            'env': {k: expr.to_str(v) for k, v in (step.get('env') or {}).items()},
            'continue_on_error': step.get('continue-on-error', False),
@@ -411,6 +414,11 @@ def plan_step(index, step, ctx):
             if extra:
                 raise Unsupported(f'toolchain_spec_unsupported:uv {", ".join(extra)}')
         requested = with_.get(key)
+        if ctx.get('composite') and isinstance(requested, str) and '${{' in requested:
+            # e.g. python-version: ${{ inputs.python }}: known when the step starts, and checked then.
+            out.update(kind='toolchain', tool=tool, requested=None, requested_expr=requested,
+                       decision=f'verify {tool} {requested} on the backend when the step starts; nothing is installed')
+            return out
         if isinstance(requested, str) and '${{' in requested:  # e.g. node-version: ${{ matrix.node }}
             requested = expr.to_str(expr.interpolate(requested, {'github': ctx['github'], 'matrix': ctx.get('matrix') or {},
                                                                  'strategy': ctx.get('strategy') or {}}))
@@ -443,8 +451,32 @@ def plan_step(index, step, ctx):
         if with_.get('pattern') or with_.get('artifact-ids') or with_.get('run-id') or with_.get('github-token'):
             raise Unsupported('unsupported_download_artifact:only name and path are supported')
         out.update(kind='download-artifact', decision='copy an artifact uploaded earlier in this run')
+    elif not uses:
+        raise Unsupported('unsupported_uses:?')
     else:
-        raise Unsupported(f'unsupported_uses:{uses or "?"}')
+        action_plan.plan_uses(out, uses, ctx)
+    return out
+
+
+def note_checkout(ctx, planned, condition):
+    """Remember where a planned step puts the repository's files, for the steps after it."""
+    if planned['kind'] == 'checkout':
+        ctx['checkouts'].append({'path': str(planned.get('path') or ''), 'if': condition})
+
+
+def planned_toolchains(steps, policy, condition=None):
+    """The setup steps of a job, composite actions included: [{tool, requested, step, if}]. Those with
+    an `if` (their own, or that of an action around them) are checked when they run, not before the
+    job. So are all steps of a local action, whose plan is only a preview."""
+    out = []
+    for step in steps:
+        cond = condition or step.get('if')
+        if step['kind'] == 'composite':
+            inner = cond or ('when the action starts' if step['action']['kind'] == 'local' else None)
+            out += planned_toolchains(step['steps'], policy, inner)
+        elif step['kind'] == 'toolchain' and policy.get(step['tool']) != 'ignore':
+            out.append({'tool': step['tool'], 'requested': step['requested'], 'step': step['index'],
+                        'if': cond or ('needs the action\'s inputs' if step.get('requested_expr') else cond)})
     return out
 
 
@@ -671,7 +703,9 @@ def plan_job(wf_path, wf, jid, job, jcfg, cfg, inp, gh, matrix=None, strategy=No
         return out
     if out['when'] != 'always' and out['if'] not in (None, ''):
         try:
-            expr.parse_condition(out['if'])
+            late = expr.runtime_references(expr.parse_condition(out['if']))
+            if late:
+                reasons.append(f'unsupported_expression:{late[0]} in a job if: (only known while the job runs)')
         except Unsupported as error:
             reasons.append(str(error))
     elif out['when'] == 'always' and out['if']:
@@ -697,7 +731,8 @@ def plan_job(wf_path, wf, jid, job, jcfg, cfg, inp, gh, matrix=None, strategy=No
     skip_steps = jcfg.get('skip_steps', [])
     # The resolved runner (a matrix `runs-on: ${{ matrix.os }}` is already filled in) picks the default shell.
     ctx = {'defaults': defaults, 'backend': backend, 'runs_on': str(out['runs_on']), 'github': gh,
-           'matrix': matrix or {}, 'strategy': strategy or {}, 'read_file': inp.get('read_file')}
+           'matrix': matrix or {}, 'strategy': strategy or {}, 'read_file': inp.get('read_file'),
+           'actions': inp.get('actions'), 'checkouts': []}
     for index, step in enumerate(job.get('steps') or [], 1):
         if not isinstance(step, dict):
             raise ConfigError(f'{wf_path}: job {jid} step {index} must be a mapping')
@@ -707,16 +742,14 @@ def plan_job(wf_path, wf, jid, job, jcfg, cfg, inp, gh, matrix=None, strategy=No
             continue
         try:
             mapped = plan_step(index, step, ctx)
+            reasons.extend(action_plan.unsupported(mapped.get('steps') or []))
         except Unsupported as error:
             reasons.append(str(error))
             mapped = {'index': index, 'name': step_name(step), 'kind': 'unsupported', 'if': step.get('if'),
                       'uses': step.get('uses'), 'decision': str(error)}
         out['steps'].append(mapped)
-        if mapped['kind'] == 'checkout':  # where later steps find the repository's files
-            ctx.setdefault('checkouts', []).append({'path': str(mapped.get('path') or ''), 'if': step.get('if')})
-        if mapped['kind'] == 'toolchain' and out['toolchain_policy'].get(mapped['tool']) != 'ignore':
-            out['toolchains'].append({'tool': mapped['tool'], 'requested': mapped['requested'], 'step': index,
-                                      'if': mapped.get('if')})
+        note_checkout(ctx, mapped, step.get('if'))
+    out['toolchains'] = planned_toolchains(out['steps'], out['toolchain_policy'])
     reasons.extend(unprovided_outputs(job, out['steps']))
     # Read by the supervisor: with github_token: env, a job that reads the token needs GITHUB_TOKEN.
     out['uses_github_token'] = expr._GITHUB_TOKEN['used']
@@ -756,6 +789,12 @@ def unprovided_outputs(job, steps):
             if any(re.search(pattern, text) for text in texts):
                 found.append(f'unsupported_output:{step["uses"] if step.get("uses") else step["tool"]} {name}')
     return found
+
+
+def refuse_unprovided_outputs(action, steps):
+    found = unprovided_outputs(action, steps)
+    if found:
+        raise Unsupported(found[0])
 
 
 def add_setup_step(out, jcfg):
@@ -877,6 +916,8 @@ def _build_plan(workflows, cfg, inp):
             'report': cfg.get('report', True), 'pr_comment': bool(cfg.get('pr_comment', False)),
             'artifact_threshold_mb': cfg.get('artifact_threshold_mb', 100), 'data': list(cfg.get('data', [])),
             'github_token': cfg.get('github_token', 'unsupported')}
+    if inp.get('actions'):  # the commits this plan's actions resolved to; the run uses exactly these
+        plan['actions'] = sorted(inp['actions'].records.values(), key=lambda r: (r['owner'], r['repo'], r['ref']))
     predict(plan)
     return plan
 
@@ -914,7 +955,7 @@ def predict(plan):
         results[job['id']] = {'run': 'success', 'skipped': 'skipped', 'unsupported': 'failure'}.get(state, 'failure')
         if reason == 'condition_false' and 'needs.' in str(job['if']):
             job['predicted_note'] = 'outputs of earlier jobs are only known at run time and read as empty here'
-        job['run_steps'] = sum(1 for s in job['steps'] if s['kind'] == 'run')
+        job['run_steps'] = sum(1 for s in action_plan.nested(job['steps']) if s['kind'] == 'run')
         job['mapped'] = [f'{s["kind"]}:{s.get("uses")}' for s in job['steps'] if s['kind'] not in ('run', 'skipped')]
         results[job['id']] = 'success' if state == 'run' else 'skipped' if state == 'skipped' else 'failure'
     return plan

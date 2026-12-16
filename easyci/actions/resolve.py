@@ -4,7 +4,9 @@ A remote action `owner/repo[/path]@ref` is resolved to the commit SHA its ref na
 once as GitHub's tarball of that commit through the user's own `gh` login, and kept under
 `%EASYCI_HOME%/actions/<owner>/<repo>/<sha>/`. A manifest next to the folder
 (`<sha>.json`) records where it came from and a sha256 digest of its files, and the digest is
-checked again every time the folder is used, so a changed cache is never run.
+checked again every time the folder is used, so a changed cache is never run. The archive itself
+(`<sha>.tar.gz`) is kept too: a Linux job unpacks its own copy from it, because a Windows folder
+does not keep executable bits or symbolic links.
 
 A `$/` action is the workflow's own repository at the tested commit (RT-RES-3): it is read from
 the run's snapshot, so nothing is downloaded. A local `./` action is read from the workspace when
@@ -22,7 +24,7 @@ import tempfile
 
 from easyci import github, store
 
-MANIFEST_SCHEMA = 'easyci-action/1'
+MANIFEST_SCHEMA = 'easyci-action/2'  # 2: the archive is kept next to the folder
 
 
 class ResolveError(RuntimeError):
@@ -69,7 +71,7 @@ class GhSource:
 def tree_digest(folder):
     """sha256 over every file's relative path and content, in a fixed order. Empty folders and
     the files' modes are not part of it."""
-    folder = pathlib.Path(folder)
+    folder = store.long_path(folder)
     lines = []
     for path in sorted(p for p in folder.rglob('*') if p.is_file()):
         rel = path.relative_to(folder).as_posix()
@@ -90,7 +92,7 @@ def extract(data, dest):
     """Unpack GitHub's tarball into dest, dropping its top folder. Only regular files and folders
     are written; anything that would land outside dest is refused. Symbolic links are not
     written (Windows needs special rights for them) and are listed in the result instead."""
-    dest = pathlib.Path(dest)
+    dest = store.long_path(dest)
     skipped = []
     with tarfile.open(fileobj=io.BytesIO(data), mode='r:*') as tar:
         for member in tar.getmembers():
@@ -121,15 +123,19 @@ def manifest_path(owner, repo, sha):
     return action_dir(owner, repo, sha).with_name(f'{sha}.json')
 
 
+def archive_path(owner, repo, sha):
+    return action_dir(owner, repo, sha).with_name(f'{sha}.tar.gz')
+
+
 def fetch(owner, repo, sha, source=None, ref=None):
     """The cache folder of owner/repo at sha, downloading it if needed. Returns the manifest."""
     folder, mpath = action_dir(owner, repo, sha), manifest_path(owner, repo, sha)
-    manifest = store.read_json(mpath)
-    if folder.is_dir() and manifest:
-        if tree_digest(folder) != manifest.get('digest'):
+    archive, manifest = archive_path(owner, repo, sha), store.read_json(mpath)
+    if folder.is_dir() and archive.is_file() and manifest and manifest.get('schema') == MANIFEST_SCHEMA:
+        if tree_digest(folder) != manifest.get('digest') or store.digest(archive) != manifest.get('archive_sha256'):
             raise ResolveError(f'action_cache_changed:{owner}/{repo}@{sha}',
                                f'the cached copy of {owner}/{repo}@{sha[:12]} no longer matches its digest',
-                               f'Delete {folder} (and {mpath.name} next to it) so EasyCI downloads it again.')
+                               f'Delete {folder} (and {archive.name} and {mpath.name} next to it) so EasyCI downloads it again.')
         if ref and ref not in manifest.get('refs', []):
             manifest['refs'] = sorted({*manifest.get('refs', []), ref})
             store.write_json(mpath, manifest)
@@ -143,6 +149,7 @@ def fetch(owner, repo, sha, source=None, ref=None):
         if folder.exists():  # an interrupted earlier download left a folder without a manifest
             store.make_writable_and_remove(folder)
         staging.rename(folder)
+        archive.write_bytes(data)
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
         raise

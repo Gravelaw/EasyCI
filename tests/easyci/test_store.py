@@ -233,10 +233,6 @@ class Redaction(EasyCITest):
         line = b'token=hunter2-value gh=ghp_' + b'A' * 36 + b' ok'
         self.assertEqual(sup.redact(line), b'token=*** gh=*** ok')
 
-    def test_parse_kv_handles_heredoc(self):
-        text = 'a=1\nmulti<<EOF\nline1\nline2\nEOF\nb=x=y\n'
-        self.assertEqual(supervisor.parse_kv(text), {'a': '1', 'multi': 'line1\nline2', 'b': 'x=y'})
-
 
 class Removal(EasyCITest):
     def test_remove_uses_the_callback_api_of_this_python(self):

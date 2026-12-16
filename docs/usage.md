@@ -121,12 +121,21 @@ Branch on `data.state` (`queued`, `preparing`, `running`, `passed`, `failed`, `u
 
 - `run:` steps with `bash` semantics (Git Bash on `native`, real bash in WSL), `pwsh`,
   `powershell`, `cmd` on `native`; `env`, `working-directory`, `continue-on-error`,
-  `timeout-minutes`, `id` with `$GITHUB_OUTPUT`, `$GITHUB_ENV`, `$GITHUB_STEP_SUMMARY`, job
-  `outputs`, `needs`.
+  `timeout-minutes`, `id` with `$GITHUB_OUTPUT`, `$GITHUB_ENV`, `$GITHUB_PATH`,
+  `$GITHUB_STEP_SUMMARY`, job `outputs`, `needs`.
+- Composite actions, as on GitHub: from the workspace (`uses: ./path`, read when the step starts),
+  from the tested commit (`uses: $/path`, no checkout needed) and from other repositories
+  (`uses: owner/repo/path@ref`), with inputs, outputs and actions inside actions (up to 10 deep).
+  `easyci plan --json` shows every step of them. See "Actions" below.
+- Lines a step prints such as `::error file=a.py,line=3::text`, `::warning::`, `::notice::`,
+  `::group::`, `::add-mask::value` and `::stop-commands::token`. Errors, warnings and notices are kept
+  in the run's evidence (`jobs/<job>/annotations.json`) and shown, with the step summaries, on the
+  run's page of the dashboard. `::add-mask::` replaces the value by `***` from then on.
 - `actions/checkout` (clean clone of the tested commit), `actions/setup-node`,
   `setup-python`, `setup-julia`, `setup-java`, `setup-go` and `astral-sh/setup-uv` (the installed
   version is **checked**, not installed; a setup step with an `if:` is checked only when it runs),
-  `actions/upload-artifact` and `actions/download-artifact` (between jobs of the same run). EasyCI
+  `actions/upload-artifact` (from the workspace or `${{ runner.temp }}`) and
+  `actions/download-artifact` (between jobs of the same run). EasyCI
   carries out checkout, cache and the artifact actions itself, so any version tag or commit-SHA pin
   of them is accepted (`@v7`, `@11bd719...`); without a version the step is unsupported.
   For `setup-uv`, `version: latest` accepts any installed uv. Without a `version` input, the pin
@@ -154,9 +163,10 @@ Branch on `data.state` (`queued`, `preparing`, `running`, `passed`, `failed`, `u
   repository_owner event_name server_url`, the pull-request head and base sha,
   `event.repository.default_branch`, `event.before` on a push, which is the run's base commit, and
   `token` with the `github_token` setting below), `env`, `needs`, `steps` (`outputs`, `outcome`,
-  `conclusion`), `matrix`, `strategy`, `job.status`, `runner` (`os arch temp`). Values EasyCI cannot
-  know (`github.actor`, a PR number, `secrets.*`, `vars.*`, `inputs.*`) make the job unsupported
-  instead of reading as empty.
+  `conclusion`), `matrix`, `strategy`, `job.status`, `runner` (`os arch temp tool_cache`), `inputs`
+  inside a composite action, and in steps `github` (`workspace event_path job workflow run_id action
+  action_path`, ...). Values EasyCI cannot know (`github.actor`, a PR number, `secrets.*`, `vars.*`,
+  a workflow's own `inputs.*`) make the job unsupported instead of reading as empty.
 - `github.token`: EasyCI has no token of GitHub's, so a job that reads it is unsupported unless
   `easyci.yml` sets `github_token: none` (it is empty; for projects that only use it for rate
   limits) or `github_token: env` (your own `GITHUB_TOKEN` from the environment of `easyci run`,
@@ -171,13 +181,30 @@ Anything else makes that job `unsupported` with the exact reason (for example
 
 EasyCI sets `CI=true`, `EASYCI=1`, `EASYCI_RUN_ID`, `EASYCI_SHA`, `EASYCI_BASE`, `EASYCI_EVENT`,
 `EASYCI_PROFILE` and the usual `GITHUB_*`/`RUNNER_*` variables. It does **not** set
-`GITHUB_ACTIONS`, because this is not GitHub Actions.
+`GITHUB_ACTIONS`, because this is not GitHub Actions, nor those only GitHub knows the value of:
+`GITHUB_ACTOR`, `GITHUB_ACTOR_ID`, `GITHUB_TRIGGERING_ACTOR`, `GITHUB_REPOSITORY_ID`,
+`GITHUB_REPOSITORY_OWNER_ID`, `GITHUB_REF_PROTECTED` and `GITHUB_RUN_NUMBER`. `GITHUB_RUN_ID` is
+EasyCI's own run id as a number.
 
-### Coming: other actions (the action runtime)
+### Actions
 
-EasyCI is gaining its own runtime for JavaScript, composite and Docker actions
-([docs/spec/RUNTIME.md](spec/RUNTIME.md)). Until it runs them, the list above is what a workflow
-can use. One part can be prepared already: the Node.js 24 that JavaScript actions run on (GitHub
+A remote action is downloaded once, through your `gh` login, when a plan first needs it. The plan
+records the commit its tag or branch named, and the run uses exactly that commit. Copies are kept in
+`%EASYCI_HOME%\actions\` and checked against their sha256 before every use.
+
+A `./` action is read from the workspace when its step starts, so a step may create or change it; the
+plan shows the tested commit's copy as a preview, and the evidence says whether the two were the same.
+If the workspace's copy turns out to be something EasyCI cannot run, the job fails there, even with
+`continue-on-error`.
+
+An `actions/setup-*` step inside a composite action is checked like any other: before the job when its
+version is written out, and when it runs when the version comes from an input.
+
+### Coming: JavaScript and Docker actions
+
+EasyCI is gaining its own runtime for GitHub's actions. Composite actions run today; JavaScript and
+Docker actions, other than those in the list above, make a job unsupported for now, also when a
+composite action uses them. One part can be prepared already: the Node.js 24 that JavaScript actions run on (GitHub
 runs every JavaScript action on Node 24 today), kept apart from any Node your project uses.
 
 ```

@@ -13,8 +13,10 @@ import sys
 import threading
 import time
 import traceback
+import types
 
 from easyci import backends, expr, github, launch, snapshot, store, workflow
+from easyci.actions import composite, plan as action_plan, protocol
 
 PATH_SEP = {True: ':', False: os.pathsep}  # wsl: Linux PATH; native: Windows PATH
 RESULT = {'passed': 'success', 'skipped': 'skipped', 'cancelled': 'cancelled'}
@@ -68,22 +70,29 @@ def inside_workspace(path):
     return '..' not in norm.split('/')
 
 
-def parse_kv(text):
-    out, lines, i = {}, text.splitlines(), 0
-    while i < len(lines):
-        line = lines[i]
-        if '<<' in line and ('=' not in line or line.index('<<') < line.index('=')):
-            key, delim = line.split('<<', 1)
-            buf, i = [], i + 1
-            while i < len(lines) and lines[i] != delim:
-                buf.append(lines[i])
-                i += 1
-            out[key] = '\n'.join(buf)
-        elif '=' in line:
-            key, value = line.split('=', 1)
-            out[key] = value
-        i += 1
-    return out
+def artifact_patterns(patterns, workspace, temp):
+    """(True when they are under RUNNER_TEMP, the patterns relative to their root). Absolute paths may
+    name the workspace or RUNNER_TEMP (`${{ runner.temp }}/report`); ValueError for anything else."""
+    roots, out = set(), []
+    for pattern in patterns:
+        text = pattern.strip().replace('\\', '/')
+        negate = '!' if text.startswith('!') else ''
+        text = text[len(negate):].strip()
+        root = 'workspace'
+        if text.startswith('/') or re.match(r'[A-Za-z]:', text):
+            for root, folder in (('workspace', workspace), ('temp', temp)):
+                base = str(folder).replace('\\', '/').rstrip('/')
+                same = str.casefold if re.match(r'[A-Za-z]:', base) else str
+                if same(text) == same(base) or same(text).startswith(same(base) + '/'):
+                    text = text[len(base):].strip('/') or '**'
+                    break
+            else:
+                raise ValueError(f'EasyCI can upload files from the workspace and RUNNER_TEMP only, not {pattern.strip()}')
+        roots.add(root)
+        out.append(negate + text)
+    if len(roots) > 1:
+        raise ValueError('EasyCI cannot put files from the workspace and from RUNNER_TEMP into one artifact')
+    return roots == {'temp'}, out
 
 
 class Cancelled(Exception):
@@ -103,6 +112,7 @@ class Supervisor:
         self.locked = False
         self.backends, self.probes = {}, {}
         self.outputs = {}
+        self.annotations = []
         self.secrets = [os.environ[n].encode() for n in ('GH_TOKEN', 'GITHUB_TOKEN') if os.environ.get(n)]
         self.last_save = 0
         # The plan was checked with the project's github_token setting; evaluate it the same way.
@@ -450,7 +460,7 @@ class Supervisor:
         state, reason = outcome
         jr['steps'] = [{k: s.get(k) for k in ('index', 'name', 'outcome', 'exit_code', 'elapsed_s')} for s in steps_record]
         self.end_job(jr, state, reason)
-        store.write_json(job_dir / 'job.json', {'name': jid, 'steps': steps_record, **jr})
+        store.write_json(job_dir / 'job.json', {**jr, 'name': jid, 'steps': steps_record})  # the full step records
 
     def run_on_kill(self, job, jr, backend, ws, job_dir):
         """After EasyCI stopped a step (cancel, timeout, stall kill), run the job's on_kill command in the
@@ -502,17 +512,19 @@ class Supervisor:
         self.last_output = time.time()
 
     def run_steps(self, job, jr, backend, ws, job_dir, needs, deadline, record):
-        is_wsl = backends.is_linux(job['backend'])  # wsl: and podman: steps run on Linux
-        join = posixpath.join if is_wsl else os.path.join
-        gh = self.github()
-        runner_os = 'Linux' if is_wsl else 'Windows'
+        is_linux = backends.is_linux(job['backend'])  # wsl: and podman: steps run on Linux
+        join = posixpath.join if is_linux else os.path.join
         tmp = job_dir / 'tmp'
+        runner = {'os': 'Linux' if is_linux else 'Windows', 'arch': 'X64', 'temp': backend.to_backend_path(tmp),
+                  'tool_cache': backend.tool_cache()}
+        workflow_name = next((w['name'] for w in self.plan['workflows'] if w['file'] == job.get('workflow')), '')
+        gh = self.github()
+        event = backend.to_backend_path(protocol.event_file(tmp, gh.get('event') or {}))
+        gh = protocol.job_context(gh, job, workflow_name, self.run_id, ws, event)
         base_env = {'CI': 'true', 'EASYCI': '1', 'EASYCI_RUN_ID': self.run_id, 'EASYCI_JOB': job['id'], 'EASYCI_SHA': self.run['commit'],
                     'EASYCI_BASE': self.run['base'], 'EASYCI_EVENT': self.run['event'],
-                    'EASYCI_PROFILE': self.run.get('profile') or '', 'GITHUB_SHA': gh['sha'], 'GITHUB_REF': gh['ref'],
-                    'GITHUB_REF_NAME': gh['ref_name'], 'GITHUB_REPOSITORY': gh['repository'],
-                    'GITHUB_WORKSPACE': ws, 'GITHUB_EVENT_NAME': gh['event_name'], 'RUNNER_OS': runner_os,
-                    'RUNNER_TEMP': backend.to_backend_path(tmp)}
+                    'EASYCI_PROFILE': self.run.get('profile') or '',
+                    **protocol.default_env(gh, runner, (posixpath if is_linux else os.path).dirname(ws))}
         for name in job['required_env']:
             base_env[name] = os.environ[name]
             if SECRET_NAME.search(name) and os.environ[name]:
@@ -522,22 +534,58 @@ class Supervisor:
         passed = {name: base_env[name] for name in job['required_env']}
         passed.update(getattr(self, 'service_env', {}) or {})  # DATABASE_URL, PG* from services
         base_env.update(getattr(self, 'service_env', {}) or {})
-        ctx = {'github': gh, 'needs': needs, 'runner': {'os': runner_os, 'arch': 'X64', 'temp': base_env['RUNNER_TEMP']},
+        ctx = {'github': gh, 'needs': needs, 'runner': runner,
                'steps': {}, 'env': dict(passed), 'matrix': job.get('matrix') or {}, 'strategy': job.get('strategy') or {},
                'job': {'status': 'success', 'services': getattr(self, 'job_services', {}) or {}}, '__hash_files__': lambda patterns: backend.hash_files(ws, patterns)}
         job_env = dict(passed)
         for layer in job.get('env_layers') or [job['env']]:  # workflow env first, then job env
             job_env.update(expr.interpolate(layer, {**ctx, 'env': dict(job_env)}))
-        ctx['env'] = dict(job_env)
-        extra_env, extra_path, status, total = {}, [], 'success', len(job['steps'])
-        jr['steps_total'] = total
-        failed = None
-        for step in job['steps']:
+        jr['steps_total'] = len(job['steps'])
+        # What the job's steps share. `extra_env` and `extra_path` hold what they exported through
+        # $GITHUB_ENV and $GITHUB_PATH, also from inside composite actions.
+        jc = types.SimpleNamespace(job=job, jr=jr, backend=backend, ws=ws, job_dir=job_dir, tmp=tmp, join=join,
+                                   is_linux=is_linux, deadline=deadline, base_env=base_env, job_env=job_env,
+                                   extra_env={}, extra_path=[], placed=set(), checkouts=[], job_status='success')
+        frame = types.SimpleNamespace(ctx=ctx, steps=job['steps'], record=record, depth=0, over={}, status='success',
+                                      failed=None, deadline=None)
+        self.annotations = []
+        try:
+            ended = self.run_sequence(jc, frame)
+        finally:
+            if self.annotations:
+                store.write_json(job_dir / 'annotations.json', [
+                    {k: self.mask(v) if isinstance(v, str) else v for k, v in a.items()} for a in self.annotations])
+        if ended:
+            return ended
+        status = frame.status
+        # Include the last step's exports and its result: a failing final step makes job.status failure.
+        ctx = {**ctx, 'status': status, 'env': {**job_env, **jc.extra_env}, 'job': {**ctx['job'], 'status': status}}
+        self.outputs[job['id']] = {k: expr.to_str(expr.interpolate(v, ctx)) for k, v in job['outputs'].items()}
+        jr['outputs'] = {k: self.redact(v.encode('utf-8')).decode('utf-8', errors='replace')
+                         for k, v in self.outputs[job['id']].items()}
+        return ('passed', None) if status == 'success' else ('failed', 'step_failed')
+
+    def environment(self, jc, over=None):
+        """The process environment of the job's steps as it is now (`over`: the `env:` of the composite
+        action's own step, which the action's steps inherit)."""
+        path = {'EASYCI_PATH_PREPEND': PATH_SEP[jc.is_linux].join(jc.extra_path)} if jc.extra_path else {}
+        return {**jc.base_env, **jc.job_env, **jc.extra_env, **(over or {}), **path}
+
+    def run_sequence(self, jc, frame):
+        """Run a job's steps, or the steps of one composite action (frame.depth > 0). frame.status and
+        frame.failed tell how it went; returns (state, reason) when the whole job must end, else None."""
+        jr, ctx, top = jc.jr, frame.ctx, frame.depth == 0
+        for step, action_name in zip(frame.steps, protocol.action_names(frame.steps)):
             index = step['index']
             rec = {'index': index, 'name': step['name'], 'kind': step['kind'], 'started_at': store.iso()}
-            record.append(rec)
-            ctx.update(status=status, env={**job_env, **extra_env},
-                       job={'status': status, 'services': getattr(self, 'job_services', {}) or {}})  # job_env holds `passed`
+            frame.record.append(rec)
+            if top:
+                jc.job_status = frame.status
+                ctx['github'] = {**ctx['github'], 'action': action_name}
+            else:  # GITHUB_ACTION stays the calling step's; success() and failure() look at the action's steps
+                ctx['github'] = {**ctx['github'], 'action_status': frame.status}
+            ctx.update(status=frame.status, env={**jc.job_env, **jc.extra_env, **frame.over},
+                       job={'status': jc.job_status, 'services': getattr(self, 'job_services', {}) or {}})  # job_env holds `passed`
             if self.cancelled():
                 rec['outcome'] = 'cancelled'
                 return 'cancelled', 'cancelled'
@@ -548,54 +596,164 @@ class Supervisor:
                 rec['outcome'] = rec['conclusion'] = 'skipped'
                 if step.get('id'):
                     ctx['steps'][step['id']] = {'outputs': {}, 'outcome': 'skipped', 'conclusion': 'skipped'}
-                jr['steps_done'] = index
+                if top:
+                    jr['steps_done'] = index
                 continue
-            name = self.redact(expr.to_str(expr.interpolate(step['name'], ctx)).encode('utf-8')).decode(
-                'utf-8', errors='replace')
+            name = self.mask(expr.to_str(expr.interpolate(step['name'], ctx)))
             rec['name'] = name
-            self.beat.update(step=index)
-            jr.update(current_step=index, current_step_name=name)
-            self.save()
-            self.marker(f'step {index}/{total}: {name}')
+            if top:
+                self.beat.update(step=index)
+                jr.update(current_step=index, current_step_name=name)
+                self.save()
+            self.marker(f'step {index}/{len(frame.steps)}: {name}' if top else f'step {index}: {name}')
             started = time.time()
-            ok, result = self.run_step(step, ctx, backend, ws, job, job_dir, join, deadline,
-                                       {**base_env, **job_env, **extra_env,
-                                        **({'EASYCI_PATH_PREPEND': PATH_SEP[is_wsl].join(extra_path)} if extra_path else {})},
-                                       tmp, index, jr)
+            ok, result = self.run_step(jc, frame, step, rec)
             rec.update(outcome='success' if ok else result.get('outcome', 'failure'), exit_code=result.get('exit_code'),
                        finished_at=store.iso(), elapsed_s=round(time.time() - started, 1))
             code = '' if rec['exit_code'] is None else f' (exit {rec["exit_code"]})'
             self.marker(f'step {index} {rec["outcome"]}{code} after {rec["elapsed_s"]}s')
+            # `terminal`: EasyCI cannot run the step, which continue-on-error must not turn into a success.
+            ends = result.get('terminal') or result.get('outcome') in ('timed_out', 'cancelled', 'stalled')
             # conclusion is the outcome after continue-on-error: a failed step allowed to fail is a success.
-            rec['conclusion'] = 'success' if not ok and step.get('continue_on_error') and                 result.get('outcome') not in ('timed_out', 'cancelled', 'stalled') else rec['outcome']
-            ctx['steps'][step.get('id') or f'__{index}'] = {'outputs': result.get('outputs', {}),
-                                                             'outcome': rec['outcome'],
-                                                             'conclusion': rec['conclusion']}
-            extra_env.update(result.get('env', {}))
-            extra_path[:0] = list(reversed(result.get('path', [])))  # later additions come first, as on GitHub
+            rec['conclusion'] = 'success' if not ok and step.get('continue_on_error') and not ends else rec['outcome']
+            if step.get('id'):  # as on GitHub, a step without an id is not in `steps`
+                ctx['steps'][step['id']] = {'outputs': result.get('outputs', {}), 'outcome': rec['outcome'],
+                                            'conclusion': rec['conclusion']}
+            jc.extra_env.update(result.get('env', {}))
+            jc.extra_path[:0] = list(reversed(result.get('path', [])))  # later additions come first, as on GitHub
             # Hooks (cleanup, on_kill) see the job's environment including this step's exports.
-            self.step_env = {**base_env, **job_env, **extra_env,
-                             **({'EASYCI_PATH_PREPEND': PATH_SEP[is_wsl].join(extra_path)} if extra_path else {})}
-            jr['steps_done'] = index
-            if result.get('outcome') in ('timed_out', 'cancelled', 'stalled'):
-                jr['failed_step'] = {'index': index, 'name': name}
+            self.step_env = self.environment(jc)
+            if top:
+                jr['steps_done'] = index
+            failed = {'index': index, 'name': name, 'exit_code': rec['exit_code']}
+            if result.get('inner'):  # the step inside the composite action that failed
+                failed['inner'] = result['inner']
+            if ends:
+                frame.failed = failed
+                if top:
+                    jr['failed_step'] = {k: v for k, v in failed.items() if k != 'exit_code'}
+                if result.get('terminal'):
+                    return 'failed', result['terminal']
                 return {'timed_out': ('timed_out', 'timeout'), 'cancelled': ('cancelled', 'cancelled'),
                         'stalled': ('failed', 'stalled')}[result['outcome']]
-            if not ok:
-                if step.get('continue_on_error'):
-                    continue
-                status = 'failure'
-                failed = failed or {'index': index, 'name': name, 'exit_code': rec['exit_code']}
-                jr['failed_step'] = failed
-        # Include the last step's exports and its result: a failing final step makes job.status failure.
-        ctx.update(status=status, env={**job_env, **extra_env}, job={**ctx.get('job', {}), 'status': status})
-        self.outputs[job['id']] = {k: expr.to_str(expr.interpolate(v, ctx)) for k, v in job['outputs'].items()}
-        jr['outputs'] = {k: self.redact(v.encode('utf-8')).decode('utf-8', errors='replace')
-                         for k, v in self.outputs[job['id']].items()}
-        return ('passed', None) if status == 'success' else ('failed', 'step_failed')
+            if not ok and not step.get('continue_on_error'):
+                frame.status = 'failure'
+                frame.failed = frame.failed or failed
+                if top:
+                    jr['failed_step'] = frame.failed
+            if frame.deadline and time.time() > frame.deadline:  # the calling step's timeout-minutes
+                frame.status, frame.failed = 'failure', frame.failed or failed
+                return None
+        return None
 
-    def run_step(self, step, ctx, backend, ws, job, job_dir, join, deadline, env, tmp, index, jr):
-        kind = step['kind']
+    def annotate(self, level, message):
+        """An annotation EasyCI itself makes, and its line in the log."""
+        self.annotations.append(protocol.annotation(level, message))
+        self.log_handle.write(self.redact(f'##[{protocol.SHOWN[level]}]{message}\n'.encode('utf-8')))
+        self.log_handle.flush()
+
+    def add_mask(self, value):
+        data = value.encode('utf-8')
+        if data not in self.secrets:
+            self.secrets.append(data)
+
+    def commands(self, env=None):
+        """A reader for the workflow commands (`::name::`) in one process's output."""
+        return protocol.Commands(self.add_mask, lambda item: self.annotations.append(item),
+                                 debug=str((env or {}).get('ACTIONS_STEP_DEBUG', '')).lower() == 'true')
+
+    def load_action(self, jc, frame, step, rec):
+        """(folder on the backend, planned action) for a composite step that is about to start. Raises
+        composite.ActionError."""
+        action = step['action']
+        rec['action'] = dict(action)
+        if action['kind'] != 'local':
+            where, archive = composite.archive(step, self.loader(), self.self_archive)
+            root = jc.join(jc.backend.runner_root(self.rd, self.run_id, jc.job['id']), '_actions', *where.split('/'))
+            if root not in jc.placed:
+                jc.backend.unpack(archive, root)
+                jc.placed.add(root)
+            return jc.join(root, action['path']) if action['path'] else root, step
+        plan_ctx = {'backend': jc.job['backend'], 'runs_on': str(jc.job.get('runs_on')), 'github': self.plan['github'],
+                    'matrix': jc.job.get('matrix') or {}, 'strategy': jc.job.get('strategy') or {}, 'defaults': {},
+                    'read_file': self.loader().read_file, 'actions': self.loader(), 'checkouts': list(jc.checkouts),
+                    'depth': frame.depth}
+        used, expr._GITHUB_TOKEN['used'] = expr._GITHUB_TOKEN['used'], False
+        try:
+            folder, planned, found = composite.local(step, plan_ctx, jc.backend, jc.ws, jc.join)
+            reads_token = expr._GITHUB_TOKEN['used']
+        finally:
+            expr._GITHUB_TOKEN['used'] = used
+        rec['action'].update(found)
+        if reads_token and self.plan.get('github_token') == 'env' and not os.environ.get('GITHUB_TOKEN'):
+            raise composite.ActionError([f'{step["uses"]} reads github.token; github_token: env needs GITHUB_TOKEN in '
+                                         'the environment that runs the job.'], terminal='missing_env:GITHUB_TOKEN')
+        if not found['same_as_plan']:
+            self.marker(f'{step["uses"]}: running the workspace\'s copy, which differs from the tested commit\'s')
+        return folder, planned
+
+    def composite_step(self, jc, frame, step, rec):
+        """Run a composite action: its steps, with their own `inputs` and `steps` contexts, then its
+        outputs (RT-COMP)."""
+        ctx = frame.ctx
+        try:
+            folder, planned = self.load_action(jc, frame, step, rec)
+        except composite.ActionError as error:
+            for message in error.messages:
+                self.annotate('failure', message)
+            return False, {'terminal': error.terminal}
+        over = {**frame.over, **expr.interpolate(step.get('env') or {}, ctx)}
+        step_ctx = {**ctx, 'env': {**ctx['env'], **over}}
+        given = expr.interpolate(step.get('with') or {}, step_ctx)
+        inputs, warnings = composite.inputs(planned['inputs'], given,
+                                            {k: v for k, v in step_ctx.items() if k != 'inputs'})
+        for message in warnings:
+            self.annotate('warning', message)
+        inner = types.SimpleNamespace(
+            ctx={**ctx, 'github': {**ctx['github'], 'action_path': folder}, 'inputs': inputs, 'steps': {}},
+            steps=planned['steps'], record=[], depth=frame.depth + 1, over=over, status='success', failed=None,
+            deadline=self.step_deadline(frame, step))
+        rec['steps'] = inner.record
+        ended = self.run_sequence(jc, inner)
+        result = {'outputs': {}}
+        if inner.failed:
+            result['inner'] = inner.failed.get('inner') or {k: inner.failed[k] for k in ('index', 'name')}
+            result['exit_code'] = inner.failed['exit_code']
+        if ended:
+            killed = {'timeout': 'timed_out', 'cancelled': 'cancelled', 'stalled': 'stalled'}.get(ended[1])
+            return False, {**result, **({'outcome': killed} if killed else {'terminal': ended[1]})}
+        out_ctx = {**inner.ctx, 'status': inner.status, 'env': {**jc.job_env, **jc.extra_env, **over}}
+        result['outputs'] = {k: expr.to_str(expr.interpolate(v, out_ctx)) for k, v in planned['outputs'].items()}
+        return inner.status == 'success', result
+
+    def step_deadline(self, frame, step):
+        """When the step must end: its own timeout-minutes, or that of the composite step around it."""
+        own = time.time() + float(step['timeout_minutes']) * 60 if step.get('timeout_minutes') else None
+        return min((d for d in (own, frame.deadline) if d), default=None)
+
+    def loader(self):
+        """Finds actions at the commits the plan resolved them to."""
+        if getattr(self, '_loader', None) is None:
+            repo, commit = self.request['repo'], self.run['commit']
+            self._loader = action_plan.Loader(lambda path: snapshot.show(repo, commit, path), commit,
+                                              pins=self.plan.get('actions') or ())
+            self._loader.repository = self.plan['github'].get('repository')
+        return self._loader
+
+    def self_archive(self):
+        """The tested commit as an archive, for `$/` actions (RT-RES-3): made once per run."""
+        path = self.rd / 'workspace' / '.self.tar.gz'  # removed with the workspaces, never sealed
+        if not path.exists():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            snapshot.archive(self.request['repo'], self.run['commit'], path)
+        return path
+
+    def run_step(self, jc, frame, step, rec):
+        kind, index, ctx = step['kind'], step['index'], frame.ctx
+        job, jr, backend, ws, job_dir, join = jc.job, jc.jr, jc.backend, jc.ws, jc.job_dir, jc.join
+        if kind == 'composite':
+            return self.composite_step(jc, frame, step, rec)
+        env = self.environment(jc, frame.over)
         if kind == 'checkout':
             step_env = expr.interpolate(step.get('env') or {}, {**ctx, 'env': env})
             path_ctx = {**ctx, 'env': {**env, **step_env}}
@@ -607,10 +765,24 @@ class Supervisor:
                 return False, {'exit_code': 1}
             target = join(ws, path) if path else ws
             backend.checkout(target, self.rd / 'source.bundle', self.run['commit'], self.run['tree'], self.origin_refs())
+            jc.checkouts.append({'path': path, 'if': None})
             self.marker(f'checked out {self.run["commit"]} (tree {self.run["tree"]})')
             return True, {}
         if kind == 'toolchain':
-            entry = next((t for t in job['toolchains'] if t.get('step') == step['index']), None)
+            entry, checked = None, False
+            if (job.get('toolchain_policy') or {}).get(step['tool']) != 'ignore':
+                entry = {'tool': step['tool'], 'requested': step['requested']}
+                if step.get('requested_expr'):  # inside a composite action: ${{ inputs.python-version }}
+                    asked = expr.to_str(expr.interpolate(step['requested_expr'], ctx)).strip()
+                    if step['tool'] == 'uv' and asked.lower() == 'latest':
+                        asked = ''
+                    try:
+                        entry['requested'] = workflow.version_spec(asked, step['tool']) if asked else None
+                    except expr.Unsupported as error:
+                        self.marker(f'EasyCI cannot check this version: {error}')
+                        return False, {'terminal': str(error)}
+                # An unconditional setup step was checked before the job started (check_job).
+                checked = any(t.get('step') == index and t.get('if') in (None, '') for t in job['toolchains'])
             if job.get('container') and getattr(backend, 'container', None):
                 # The steps run in the job's image, so that is where the toolchain must be.
                 probe = backend.probe_in_container([step['tool']])
@@ -621,8 +793,10 @@ class Supervisor:
                                                                  'image': job['container']['image']}
                 problem = toolchain_problem(job, entry, probe, where) if entry else None
             else:
-                probe = self.probes.get(job['backend'], {})
-                problem = toolchain_problem(job, entry, probe) if entry and entry.get('if') not in (None, '') else None
+                probe = self.probes.setdefault(job['backend'], {})
+                if entry and step['tool'] not in probe:  # a local action changed after planning asks for it
+                    probe.update(backend.probe([step['tool']]))
+                problem = toolchain_problem(job, entry, probe) if entry and not checked else None
             if problem:  # a conditional setup step that is now enabled: enforce it here
                 self.marker(f'{problem[0]}. {problem[1]}')
                 return False, {'exit_code': 1}
@@ -630,7 +804,7 @@ class Supervisor:
             if entry is None:  # toolchains: {tool: ignore} in easyci.yml: nothing was checked
                 self.marker(f'{step["tool"]} not checked (toolchains: {step["tool"]}: ignore in easyci.yml)')
                 return True, {}
-            self.marker(f'{step["tool"]} {actual} verified (requested {step["requested"] or "any"})')
+            self.marker(f'{step["tool"]} {actual} verified (requested {entry["requested"] or "any"})')
             if step['tool'] == 'uv':  # setup-uv's own output; uv-path and uvx-path are refused when planning
                 found = re.search(r'\d+(?:\.\d+)*', actual or '')
                 return True, {'outputs': {'uv-version': found.group(0) if found else ''}}
@@ -645,8 +819,14 @@ class Supervisor:
             with_ = expr.interpolate(step['with'], {**ctx, 'env': {**ctx['env'], **step_env}})
             name = store.artifact_dir_name(with_.get('name') or 'artifact')
             paths = [p for p in str(with_.get('path', '')).splitlines() if p.strip()]
+            try:
+                in_temp, paths = artifact_patterns(paths, ws, ctx['runner']['temp'])
+            except ValueError as error:
+                self.annotate('failure', str(error))
+                return False, {'exit_code': 1}
             self.reclaim_artifact(job_dir, name)
-            copied = backend.collect(ws, paths, job_dir / 'artifacts' / name)
+            dest = job_dir / 'artifacts' / name
+            copied = backends.collect(jc.tmp, paths, dest) if in_temp else backend.collect(ws, paths, dest)
             self.marker(f'artifact {name}: {len(copied)} file(s)')
             if copied or (job_dir / 'artifacts' / name).is_dir():
                 self.offload_artifact(job_dir, name)
@@ -654,37 +834,35 @@ class Supervisor:
                 self.marker(f'no files found for {paths} (if-no-files-found: error)')
                 return False, {'exit_code': 1}
             return True, {}
-        files = {n: tmp / f'{n.lower()}_{index}' for n in ('GITHUB_OUTPUT', 'GITHUB_ENV', 'GITHUB_STEP_SUMMARY',
-                                                           'GITHUB_PATH')}
-        for path in files.values():
-            path.write_bytes(b'')
-        env = {**env, **expr.interpolate(step['env'], {**ctx, 'env': env}),
+        files = protocol.create_files(jc.tmp)
+        env = {**env, **expr.interpolate(step['env'], {**ctx, 'env': env}), **protocol.step_env(ctx['github']),
                **{n: backend.to_backend_path(p) for n, p in files.items()}}
         script = expr.interpolate(step['run'], {**ctx, 'env': env})
         workdir = expr.to_str(expr.interpolate(step['working_directory'], {**ctx, 'env': env})) \
             if step.get('working_directory') else ''
         cwd = join(ws, workdir) if workdir else ws
-        step_deadline = time.time() + float(step['timeout_minutes']) * 60 if step.get('timeout_minutes') else None
         self.step_env = env
+        commands = self.commands(env)
         proc = backend.start(step['shell'], script, env, cwd, job_dir, index)
         self.beat['child'] = proc.info
-        outcome = self.watch(proc, backend, job, jr, deadline, step_deadline)
+        outcome = self.watch(proc, backend, job, jr, jc.deadline, self.step_deadline(frame, step), commands)
         self.beat['child'] = None
         self.scrub_scripts(job_dir)
         # Values handed to later steps must be the real ones; only persisted copies are masked.
-        result = {'exit_code': proc.popen.returncode, 'outputs': parse_kv(self.read(files['GITHUB_OUTPUT'], raw=True)),
-                  'env': parse_kv(self.read(files['GITHUB_ENV'], raw=True)),
-                  'path': [line.strip() for line in self.read(files['GITHUB_PATH'], raw=True).splitlines() if line.strip()]}
-        summary = self.read(files['GITHUB_STEP_SUMMARY'])
-        if summary:
-            with open(job_dir / 'summary.md', 'a', encoding='utf-8') as handle:
-                handle.write(summary + '\n')
-        for path in files.values():
-            store.remove_file(path)
+        written = protocol.collect(files)
+        for message in written['errors']:
+            self.annotate('failure', message)
+        result = {'exit_code': proc.popen.returncode, 'outputs': {**commands.outputs, **written['outputs']},
+                  'env': written['env'], 'path': written['path']}
+        if written['summary']:
+            with open(job_dir / 'summary.md', 'a', encoding='utf-8', newline='\n') as handle:
+                handle.write(self.mask(written['summary']).rstrip('\r\n') + '\n')
         if outcome:
             result['outcome'] = outcome
             return False, result
-        return proc.popen.returncode == 0, result
+        if proc.popen.returncode != 0:
+            self.annotate('failure', f'Process completed with exit code {proc.popen.returncode}.')
+        return proc.popen.returncode == 0 and not written['failed'], result
 
     def reclaim_artifact(self, job_dir, name):
         """A second upload to an artifact that was moved to the artifact store: bring its files back and
@@ -785,13 +963,6 @@ class Supervisor:
         self.marker(f'downloaded {len(chosen)} artifact(s), {total} file(s)')
         return True, {'outputs': {'download-path': path or '.'}}
 
-    def read(self, path, raw=False):
-        try:
-            data = pathlib.Path(path).read_bytes()
-            return (data if raw else self.redact(data)).decode('utf-8', errors='replace')
-        except OSError:
-            return ''
-
     def scrub_scripts(self, job_dir):
         """Step scripts may contain secret values interpolated from `${{ env.X }}`; the running process
         needs them, the evidence must not keep them. Mask them once the process has ended."""
@@ -804,12 +975,20 @@ class Supervisor:
             except OSError as error:
                 self.log(f'{self.run_id}: could not mask {path.name}: {error}')
 
-    def stream(self, proc):
-        """Copy a process's output into the job log (redacted) on a daemon thread; return the thread."""
-        handle = self.log_handle
+    def stream(self, proc, commands=None):
+        """Copy a process's output into the job log on a daemon thread; return the thread. Workflow
+        commands are carried out as their lines arrive (RT-CMD-1), and every line is masked."""
+        handle, commands = self.log_handle, commands or self.commands()
 
         def write(line):
-            handle.write(self.redact(line.rstrip(b'\r')) + b'\n')
+            lines = [line.rstrip(b'\r')]
+            if line.lstrip().startswith(b'::'):
+                text = lines[0].decode('utf-8', errors='replace')
+                shown = commands.feed(text)
+                if shown != [text]:
+                    lines = [item.encode('utf-8') for item in shown]
+            for item in lines:
+                handle.write(self.redact(item) + b'\n')
             handle.flush()
 
         def reader():
@@ -838,9 +1017,9 @@ class Supervisor:
         thread.start()
         return thread
 
-    def watch(self, proc, backend, job, jr, deadline, step_deadline):
+    def watch(self, proc, backend, job, jr, deadline, step_deadline, commands=None):
         """Stream output; enforce cancel, job timeout, step timeout and stall. Return a kill reason or None."""
-        thread = self.stream(proc)
+        thread = self.stream(proc, commands)
         stall_s = float(job['stall_minutes']) * 60
         reason = None
         while proc.popen.poll() is None or thread.is_alive():

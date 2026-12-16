@@ -18,9 +18,11 @@ NODE_FORCED_WARNING = ('Node.js 20 is deprecated. The following actions target N
 
 
 class MetadataError(ValueError):
-    def __init__(self, reason, message):
+    """`detail` and `mark` (line, column) are set when the runner names the place in the file."""
+
+    def __init__(self, reason, message, detail=None, mark=None):
         super().__init__(message)
-        self.reason = reason
+        self.reason, self.detail, self.mark = reason, detail, mark
 
 
 def input_variable(name):
@@ -42,15 +44,38 @@ def load(folder, label=None):
     label = label or str(folder)
     path = find(folder)
     if path is None:
-        raise MetadataError(f'action_metadata_missing:{label}', f'{label} has no action.yml or action.yaml')
+        raise missing(label)
+    return parse(path.read_bytes(), path, label)
+
+
+def missing(label):
+    return MetadataError(f'action_metadata_missing:{label}', f'{label} has no action.yml or action.yaml')
+
+
+def step_mark(text, index):
+    """(line, column) of step `index` of `runs.steps`, counted from 1 as the runner prints them."""
+    node = yaml.compose(text, Loader=yaml.SafeLoader)
+    for key in ('runs', 'steps'):
+        node = next(value for name, value in node.value if name.value == key)
+    mark = node.value[index].start_mark
+    return mark.line + 1, mark.column + 1
+
+
+def parse(data, path, label):
+    """The same as load, for the bytes of an action.yml read from anywhere (`path` names it)."""
+    path = pathlib.PurePath(path)
     try:
-        doc = yaml.safe_load(path.read_text(encoding='utf-8-sig'))
+        text = data.decode('utf-8-sig')
+        doc = yaml.safe_load(text)
     except (yaml.YAMLError, UnicodeDecodeError) as error:
         raise MetadataError(f'action_metadata_invalid:{label}', f'{path.name} of {label} is not valid YAML: {error}') from None
     if not isinstance(doc, dict) or not isinstance(doc.get('runs'), dict):
         raise MetadataError(f'action_metadata_invalid:{label}', f'{path.name} of {label} has no `runs:` section')
     runs = doc['runs']
     using = str(runs.get('using', '')).strip()
+    for key in ('inputs', 'outputs'):
+        if not isinstance(doc.get(key) or {}, dict):
+            raise MetadataError(f'action_metadata_invalid:{label}', f'`{key}` in {path.name} of {label} is not a mapping')
     inputs = {}
     for name, spec in (doc.get('inputs') or {}).items():
         spec = spec if isinstance(spec, dict) else {}
@@ -76,7 +101,8 @@ def load(folder, label=None):
             if isinstance(step, dict) and 'run' in step and not step.get('shell'):
                 # GitHub: "Required property is missing: shell", when the step starts (RT-COMP-2).
                 raise MetadataError(f'action_metadata_invalid:{label}',
-                                    f'{path.name} of {label}, step {i}: Required property is missing: shell')
+                                    f'{path.name} of {label}, step {i}: Required property is missing: shell',
+                                    detail='Required property is missing: shell', mark=step_mark(text, i - 1))
         result.update(kind='composite', runtime=None)
     elif lowered == 'docker':
         if not runs.get('image'):
