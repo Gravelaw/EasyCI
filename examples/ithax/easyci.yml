@@ -7,12 +7,12 @@
 # /etc/wsl.conf removes WSLg's read-only /tmp/.X11-unix at start so Xvfb can create its socket.
 #
 # Use it with:
-#   easyci run --repo D:\Ithax --profile pr --config examples\ithax\easyci.yml
+#   easyci run --repo D:\Research\Ithax --profile pr --config examples\ithax\easyci.yml
 # or register it once, for the dashboard and a Desktop launcher:
-#   easyci register --repo D:\Ithax --config examples\ithax\easyci.yml --profile pr --desktop
+#   easyci register --repo D:\Research\Ithax --config examples\ithax\easyci.yml --profile pr --desktop
 #
 # Profiles:
-#   pr / push   every code job (checks on 3.11 and 3.13, interface, desktop, package, decisions)
+#   pr / push   every job; `changes` decides between the code jobs and the light `docs` job
 #   quick       checks and interface only, without the Rust and packaging jobs
 version: 1
 backend: wsl:ithax-ci-ubuntu24
@@ -21,9 +21,9 @@ report: true                            # every code job matched GitHub on 62abe
 # rate limit for two release lookups and works without one, so the token is empty here.
 github_token: none
 profiles:
-  pr:    {event: pull_request, jobs: [checks, interface, desktop, package, decisions]}
-  push:  {event: push, jobs: [checks, interface, desktop, package, decisions]}
-  quick: {event: pull_request, jobs: [checks, interface]}
+  pr:    {event: pull_request, jobs: [changes, docs, checks, interface, desktop, package, remote, decisions]}
+  push:  {event: push, jobs: [changes, docs, checks, interface, desktop, package, remote, decisions]}
+  quick: {event: pull_request, jobs: [changes, checks, interface]}
 jobs:
   all-green: {skip: true}               # hosted aggregate; EasyCI's own `easyci` context does this
   pr-title: {skip: true}                # needs the pull request's title; GitHub checks it in seconds
@@ -70,6 +70,21 @@ jobs:
   package:
     timeout_minutes: 60
     stall_minutes: 30
+    toolchains: {python: ignore}
+    env: {EASYCI_PYTHON: "3.13"}
+    setup: *python
+    cleanup: *release
+  changes:                              # path filter (Ithax AGENTS.md "CI"): code or docs only
+    timeout_minutes: 5
+    toolchains: {python: ignore}
+  docs:                                 # the light job when no code changed
+    timeout_minutes: 15
+    toolchains: {python: ignore}
+    env: {EASYCI_PYTHON: "3.13"}
+    setup: *python
+    cleanup: *release
+  remote:                               # the remote target against a private sshd (M22)
+    timeout_minutes: 20
     toolchains: {python: ignore}
     env: {EASYCI_PYTHON: "3.13"}
     setup: *python
