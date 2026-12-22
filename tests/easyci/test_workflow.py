@@ -68,16 +68,19 @@ class JuliaFlowImport(unittest.TestCase):
         self.assertTrue(gate['cleanup'])
 
     def test_ithax_example_runs_every_code_job_in_its_distro(self):
-        # examples/ithax/easyci.yml against Ithax's workflows (fixtures copied from Gravelaw/Ithax 788926b).
-        # Ithax's `changes` job picks the code jobs or the light `docs` job at run time from its
-        # output, so before the run they are planned as skipped and every one is still reported.
+        # examples/ithax/easyci.yml against Ithax's workflows (fixtures copied from Gravelaw/Ithax's
+        # branch for #573, the checks in shards). Ithax's `changes` job picks the code jobs or the
+        # light `docs` job at run time from its output, so before the run they are planned as
+        # skipped and every one is still reported.
         cfg = workflow.load_config((ROOT / 'examples/ithax/easyci.yml').read_text(encoding='utf-8'))
         wf = [('.github/workflows/checks.yml', (FIXTURES / 'ithax-checks.yml').read_bytes()),
               ('.github/workflows/pr-title.yml', (FIXTURES / 'ithax-pr-title.yml').read_bytes())]
-        gated = {'checks-3.12', 'checks-3.13', 'desktop', 'docs', 'interface', 'package', 'remote'}
-        for profile, expected in (('pr', ['changes', 'checks-3.12', 'checks-3.13', 'decisions', 'desktop',
-                                          'docs', 'interface', 'package', 'remote']),
-                                  ('quick', ['changes', 'checks-3.12', 'checks-3.13', 'interface'])):
+        shards = [f'checks-{python}-{shard}' for python in ('3.12', '3.13')
+                  for shard in ('service', 'statistical', 'unit')]
+        gated = {*shards, 'coverage', 'desktop', 'docs', 'interface', 'lint', 'package', 'remote'}
+        for profile, expected in (('pr', ['changes', *shards, 'coverage', 'decisions', 'desktop',
+                                          'docs', 'interface', 'lint', 'package', 'remote']),
+                                  ('quick', ['changes', *shards, 'coverage', 'interface', 'lint'])):
             with self.subTest(profile=profile):
                 plan = workflow.build_plan(wf, cfg, {**INP, 'profile': profile})
                 j = jobs(plan)
@@ -89,10 +92,14 @@ class JuliaFlowImport(unittest.TestCase):
                     if name == 'changes':
                         continue
                     self.assertEqual(job['steps'][0]['name'], 'easyci.yml setup')
+                    self.assertNotIn('unsupported', [step['kind'] for step in job['steps']], name)
                     # python comes from setup (the matrix version); uv is still checked
                     self.assertEqual([t['tool'] for t in job['toolchains']],
-                                     [] if name == 'decisions' else ['uv'] if name in ('docs', 'remote')
-                                     or name.startswith('checks') else ['uv', 'node'])
+                                     [] if name == 'decisions' else ['uv', 'node']
+                                     if name in ('desktop', 'interface', 'package') else ['uv'])
+                if profile == 'pr':
+                    desktop = {step['name']: step['kind'] for step in j['desktop']['steps']}
+                    self.assertEqual(desktop['Cache the Rust build'], 'skipped')
         # Without a profile every workflow job is planned; the two hosted-only ones are skipped.
         j = jobs(workflow.build_plan(wf, cfg, dict(INP)))
         self.assertEqual((j['all-green']['predicted'], j['pr-title']['predicted']), ('skipped', 'skipped'))

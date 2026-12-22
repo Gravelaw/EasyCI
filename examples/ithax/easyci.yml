@@ -12,8 +12,9 @@
 #   easyci register --repo D:\Research\Ithax --config examples\ithax\easyci.yml --profile pr --desktop
 #
 # Profiles:
-#   pr / push   every job (checks on 3.12 and 3.13); `changes` decides between the code jobs and the light `docs` job
-#   quick       checks and interface only, without the Rust and packaging jobs
+#   pr / push   every job (lint, the checks shards on 3.12 and 3.13, coverage); `changes` decides between
+#               the code jobs and the light `docs` job
+#   quick       lint, the checks shards, coverage and interface, without the Rust and packaging jobs
 version: 1
 backend: wsl:ithax-ci-ubuntu24
 report: true                            # every code job matched GitHub on 62abe60, and all nine on 68f9f6d (path filter)
@@ -21,14 +22,14 @@ report: true                            # every code job matched GitHub on 62abe
 # rate limit for two release lookups and works without one, so the token is empty here.
 github_token: none
 profiles:
-  pr:    {event: pull_request, jobs: [changes, docs, checks, interface, desktop, package, remote, decisions]}
-  push:  {event: push, jobs: [changes, docs, checks, interface, desktop, package, remote, decisions]}
-  quick: {event: pull_request, jobs: [changes, checks, interface]}
+  pr:    {event: pull_request, jobs: [changes, docs, lint, checks, coverage, interface, desktop, package, remote, decisions]}
+  push:  {event: push, jobs: [changes, docs, lint, checks, coverage, interface, desktop, package, remote, decisions]}
+  quick: {event: pull_request, jobs: [changes, lint, checks, coverage, interface]}
 jobs:
   all-green: {skip: true}               # hosted aggregate; EasyCI's own `easyci` context does this
   pr-title: {skip: true}                # needs the pull request's title; GitHub checks it in seconds
-  checks:
-    timeout_minutes: 60                 # hosted checks allow 45; the local remote stage runs inside it
+  checks:                               # one shard of the suite per job (Ithax #573)
+    timeout_minutes: 45                 # hosted shards allow 30
     stall_minutes: 20
     toolchains: {python: ignore}        # the distro's python3 is 3.12; setup picks the matrix one
     env: {EASYCI_PYTHON: "${{ matrix.python-version }}"}
@@ -47,6 +48,18 @@ jobs:
       echo "python -> $("$bin/python" --version)"
     cleanup: &release |
       rm -rf "/var/tmp/easyci-$EASYCI_RUN_ID-$EASYCI_JOB"
+  lint:                                 # format, lint, types, import layers (Ithax #573)
+    timeout_minutes: 15
+    toolchains: {python: ignore}
+    env: {EASYCI_PYTHON: "3.13"}
+    setup: *python
+    cleanup: *release
+  coverage:                             # the shards' coverage together, gated at 99%
+    timeout_minutes: 10
+    toolchains: {python: ignore}
+    env: {EASYCI_PYTHON: "3.13"}
+    setup: *python
+    cleanup: *release
   interface:
     timeout_minutes: 40
     stall_minutes: 20
@@ -57,6 +70,7 @@ jobs:
   desktop:
     timeout_minutes: 60
     stall_minutes: 30                   # cargo builds are quiet for a while
+    skip_steps: ["Cache the Rust build"]  # Swatinem/rust-cache only saves time on GitHub; here each run compiles the shell again (about 4 min)
     toolchains: {python: ignore}
     env: {EASYCI_PYTHON: "3.13"}
     setup: *python
