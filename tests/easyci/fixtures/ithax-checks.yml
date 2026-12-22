@@ -101,9 +101,9 @@ jobs:
   # and statistical (every benchmark and template, guide rule 8). Coverage is measured on 3.13
   # only, in unit and service, and gated in the job `coverage`. On a pull request the
   # benchmarks are left out when a run on main passed them with the same inputs (#574): the
-  # key hashes the engine, runs and model code with the top-level modules they use, the cases
-  # and examples, the tests that hold benchmarks with their helpers, pyproject.toml and uv.lock;
-  # the templates always run, and every push to main runs everything.
+  # key hashes all of src, the cases, examples and templates, the tests that hold benchmarks with
+  # their helpers, scripts/check.sh, pyproject.toml and uv.lock; the templates always run, and
+  # every push to main runs everything.
   checks:
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -120,6 +120,11 @@ jobs:
       COVER: ${{ matrix.python-version == '3.13' && matrix.shard != 'statistical' && '--cov' || '' }}
     steps:
       - uses: actions/checkout@v4
+      # Taken from the clean checkout, before anything is installed. All of src: a narrower list
+      # missed src/ithax/findings (review of #660; tests/test_workflows.py checks the list).
+      - name: Key the benchmarks by their inputs
+        if: matrix.shard == 'statistical'
+        run: echo "BENCHMARK_KEY=benchmarks-${{ matrix.python-version }}-${{ hashFiles('src/**', 'benchmarks/**', 'examples/**', 'templates/**', 'tests/benchmarks/**', 'tests/engines/**', 'tests/runs/**', 'tests/*.py', 'scripts/check.sh', 'pyproject.toml', 'uv.lock') }}" >> "$GITHUB_ENV"
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
@@ -129,10 +134,6 @@ jobs:
       - run: |
           uv sync --locked --extra dev --python "$(command -v python)"
           echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
-      # hashFiles is not available in a job's env, so a step sets the key.
-      - name: Key the benchmarks by their inputs
-        if: matrix.shard == 'statistical'
-        run: echo "BENCHMARK_KEY=benchmarks-${{ matrix.python-version }}-${{ hashFiles('src/ithax/*.py', 'src/ithax/engines/**', 'src/ithax/runs/**', 'src/ithax/model/**', 'src/ithax_scip_driver/**', 'benchmarks/**', 'examples/**', 'tests/benchmarks/**', 'tests/engines/**', 'tests/runs/**', 'tests/*.py', 'pyproject.toml', 'uv.lock') }}" >> "$GITHUB_ENV"
       - name: Look for a pass of these benchmarks on main
         if: matrix.shard == 'statistical' && github.event_name == 'pull_request'
         id: verified
