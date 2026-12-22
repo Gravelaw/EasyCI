@@ -70,7 +70,7 @@ jobs:
   desktop:
     timeout_minutes: 60
     stall_minutes: 30                   # cargo builds are quiet for a while
-    skip_steps: ["Cache the Rust build"]  # Swatinem/rust-cache, a hosted cache; cargo keeps target/ here
+    skip_steps: ["Cache the Rust build"]  # Swatinem/rust-cache only saves time on GitHub; here each run compiles the shell again (about 4 min)
     toolchains: {python: ignore}
     env: {EASYCI_PYTHON: "3.13"}
     setup: *python
