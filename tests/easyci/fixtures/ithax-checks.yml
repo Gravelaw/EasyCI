@@ -74,25 +74,17 @@ jobs:
           tests/test_phase_1_review.py tests/test_phase_2_milestones.py tests/test_workflows.py
           tests/test_decisions_append_only.py
 
-  checks:
+  # Format, lint, types and import layers, on their own so they fail in a minute or two (#573).
+  lint:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
-    # The whole suite runs here, the remote stage included when the runner has sshd. Measured
-    # on 2026-12-15 (#540): 15m47s to 29m50s by runner that finished (8442676's rerun 28m29s),
-    # one cancelled at 30 minutes with every test passed, about 31m in all with its 1m06s
-    # remote stage (#536, run 49583363167). 45 minutes leaves half again over the slowest
-    # that finished.
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        python-version: ["3.12", "3.13"]
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: ${{ matrix.python-version }}
+          python-version: "3.13"
       # The locked environment (uv.lock; #99, retrospective P9): `--locked` fails when the lock
       # no longer matches pyproject.toml. Its bin folder goes first on PATH, so the steps below
       # run ruff, mypy, pytest and python from it.
@@ -102,9 +94,95 @@ jobs:
       - run: |
           uv sync --locked --extra dev --python "$(command -v python)"
           echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
-      # The single gate (guide "Test subsets"); CI runs it unchanged. It includes the
-      # benchmarks (guide rule 8: the `benchmark` marker is not excluded) and the templates.
-      - run: bash scripts/check.sh
+      - run: bash scripts/check.sh lint
+
+  # The suite of scripts/check.sh in three shards that together run it once, on both Pythons
+  # (#573, docs/research/ci-checks-job-time.md): unit, service (runs, service, MCP, launcher)
+  # and statistical (every benchmark and template, guide rule 8). Coverage is measured on 3.13
+  # only, in unit and service, and gated in the job `coverage`. On a pull request the
+  # benchmarks are left out when a run on main passed them with the same inputs (#574): the
+  # key hashes the engine, runs and model code with the top-level modules they use, the cases
+  # and examples, the tests that hold benchmarks with their helpers, pyproject.toml and uv.lock;
+  # the templates always run, and every push to main runs everything.
+  checks:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    # Each shard is a part of the suite that once took up to 31 minutes in one job (#540);
+    # the shards' own times are in docs/research/ci-checks-job-time.md.
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13"]
+        shard: [unit, service, statistical]
+    env:
+      COVER: ${{ matrix.python-version == '3.13' && matrix.shard != 'statistical' && '--cov' || '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          enable-cache: true
+      - run: |
+          uv sync --locked --extra dev --python "$(command -v python)"
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+      # hashFiles is not available in a job's env, so a step sets the key.
+      - name: Key the benchmarks by their inputs
+        if: matrix.shard == 'statistical'
+        run: echo "BENCHMARK_KEY=benchmarks-${{ matrix.python-version }}-${{ hashFiles('src/ithax/*.py', 'src/ithax/engines/**', 'src/ithax/runs/**', 'src/ithax/model/**', 'src/ithax_scip_driver/**', 'benchmarks/**', 'examples/**', 'tests/benchmarks/**', 'tests/engines/**', 'tests/runs/**', 'tests/*.py', 'pyproject.toml', 'uv.lock') }}" >> "$GITHUB_ENV"
+      - name: Look for a pass of these benchmarks on main
+        if: matrix.shard == 'statistical' && github.event_name == 'pull_request'
+        id: verified
+        uses: actions/cache/restore@v4
+        with:
+          path: .benchmarks-verified
+          key: ${{ env.BENCHMARK_KEY }}
+      - run: bash scripts/check.sh shard ${{ matrix.shard }} $COVER
+        env:
+          ITHAX_BENCHMARKS_VERIFIED: ${{ steps.verified.outputs.cache-hit == 'true' && '1' || '' }}
+      - name: Record the pass of these benchmarks
+        if: matrix.shard == 'statistical' && github.event_name == 'push'
+        run: echo "$BENCHMARK_KEY" > .benchmarks-verified
+      - name: Save the record of the pass
+        if: matrix.shard == 'statistical' && github.event_name == 'push'
+        uses: actions/cache/save@v4
+        with:
+          path: .benchmarks-verified
+          key: ${{ env.BENCHMARK_KEY }}
+      - uses: actions/upload-artifact@v4
+        if: env.COVER == '--cov'
+        with:
+          name: coverage-${{ matrix.shard }}
+          path: .coverage.${{ matrix.shard }}
+          include-hidden-files: true
+          retention-days: 3
+
+  # The shards' coverage together, gated at 99% of lines and branches, and by package (#573).
+  coverage:
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          enable-cache: true
+      - run: |
+          uv sync --locked --extra dev --python "$(command -v python)"
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+      - uses: actions/download-artifact@v4
+        with:
+          name: coverage-unit
+      - uses: actions/download-artifact@v4
+        with:
+          name: coverage-service
+      - run: bash scripts/check.sh coverage
 
   # The interface (AKS-119; docs/DECISIONS.md, 2026-11-08 · M9). Its gate is `npm run check`
   # (type check, Biome, Vitest), then the end-to-end tests in Chromium against a real
@@ -141,11 +219,24 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm run build
+      # The package job takes this build instead of making its own (#575).
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ui-dist
+          path: ui/dist/
+          retention-days: 3
+      # Playwright's browser download, by the lock file that pins Playwright (#575); the system
+      # libraries still come from `install --with-deps`.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('ui/package-lock.json') }}
       - run: npx playwright install --with-deps chromium
       # The later --trace wins over the script's own, so a failed test keeps its screenshot and
       # trace in test-results/, uploaded below: a failure that does not repeat still shows its
-      # cause (#516).
-      - run: npm run e2e -- --trace retain-on-failure
+      # cause (#516). Three workers: each test starts its own service on its own port, in its
+      # own folders (e2e/service.ts; #575).
+      - run: npm run e2e -- --trace retain-on-failure --workers=3
         env:
           ITHAX_PYTHON: python
       - uses: actions/upload-artifact@v4
@@ -198,7 +289,20 @@ jobs:
         run: |
           npm ci
           npm run build
-      - run: cargo install tauri-driver --version 2.1.0 --locked
+      # tauri-driver, compiled once per version and kept (#575).
+      - name: Restore tauri-driver
+        id: tauri-driver
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/tauri-driver
+          key: tauri-driver-2.1.0-${{ runner.os }}
+      - if: steps.tauri-driver.outputs.cache-hit != 'true'
+        run: cargo install tauri-driver --version 2.1.0 --locked
+      # The shell's compiled dependencies, by Cargo.lock (#575).
+      - name: Cache the Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
       - name: Check the shell's format and lints
         working-directory: desktop/src-tauri
         run: |
@@ -210,6 +314,12 @@ jobs:
           npm ci
           npm run build
           npm test
+      # The package job takes this shell instead of building its own (#575).
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-shell
+          path: desktop/src-tauri/target/release/ithax-desktop
+          retention-days: 3
       - run: pytest -m desktop
 
   # The Linux package (AKS-127; docs/DECISIONS.md, 2026-11-09 · M11): built from the
@@ -218,8 +328,9 @@ jobs:
   # container, online and with --network none, to a first template result, and its shell
   # driven to Home under Xvfb (pytest marker package, which scripts/check.sh leaves out).
   # The AppImage (#88) the same, and mounted with FUSE (fuse3) on the runner itself.
+  # It takes the interface and the shell that the jobs interface and desktop built (#575).
   package:
-    needs: changes
+    needs: [changes, interface, desktop]
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -250,14 +361,32 @@ jobs:
           cache-dependency-path: |
             ui/package-lock.json
             desktop/package-lock.json
-      - run: cargo install tauri-driver --version 2.1.0 --locked
+      # tauri-driver, compiled once per version and kept (#575).
+      - name: Restore tauri-driver
+        id: tauri-driver
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/tauri-driver
+          key: tauri-driver-2.1.0-${{ runner.os }}
+      - if: steps.tauri-driver.outputs.cache-hit != 'true'
+        run: cargo install tauri-driver --version 2.1.0 --locked
       # The AppImage tools (#88, docs/research/m16-appimage.md): downloaded by their exact
       # release URLs, their SHA-256 printed and checked against each release's published
       # digest and, once recorded, the pin in scripts/package_linux.py; a mismatch fails.
       - run: python scripts/package_linux.py --check-appimage-tools
         env:
           GITHUB_TOKEN: ${{ github.token }}
-      - run: python scripts/package_linux.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: ui-dist
+          path: ui/dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: desktop-shell
+          path: desktop/src-tauri/target/release
+      # An artifact keeps no file modes.
+      - run: chmod +x desktop/src-tauri/target/release/ithax-desktop
+      - run: python scripts/package_linux.py --prebuilt
       - run: pytest -m package
       - uses: actions/upload-artifact@v4
         with:
@@ -317,7 +446,7 @@ jobs:
   # as a failure here, so a red or missing job can never be merged past.
   all-green:
     if: always()
-    needs: [changes, docs, checks, interface, desktop, package, decisions, remote]
+    needs: [changes, docs, lint, checks, coverage, interface, desktop, package, decisions, remote]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -326,7 +455,7 @@ jobs:
           CHANGES: ${{ needs.changes.result }}
           DOCS: ${{ needs.docs.result }}
           DECISIONS: ${{ needs.decisions.result }}
-          HEAVY: ${{ needs.checks.result }} ${{ needs.interface.result }} ${{ needs.desktop.result }} ${{ needs.package.result }} ${{ needs.remote.result }}
+          HEAVY: ${{ needs.lint.result }} ${{ needs.checks.result }} ${{ needs.coverage.result }} ${{ needs.interface.result }} ${{ needs.desktop.result }} ${{ needs.package.result }} ${{ needs.remote.result }}
         run: |
           echo "code=$CODE changes=$CHANGES docs=$DOCS decisions=$DECISIONS heavy=$HEAVY"
           fail() { echo "::error::$1"; exit 1; }
