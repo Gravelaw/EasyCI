@@ -1,6 +1,6 @@
-"""Run-time side of composite actions (docs/spec/RUNTIME.md, RT-RES, RT-IN, RT-COMP).
+"""Run-time side of composite and JavaScript actions (docs/spec/RUNTIME.md, RT-RES, RT-IN, RT-COMP).
 
-The planner (plan.py) expands an action into steps; the supervisor runs them. This module finds the
+The planner (plan.py) describes an action; the supervisor runs it. This module finds the
 action's folder and metadata when its step starts, and works out the action's inputs.
 """
 from easyci import expr, store
@@ -18,7 +18,7 @@ class ActionError(Exception):
 
 
 def local(step, ctx, backend, workspace, join):
-    """(folder, {'inputs', 'outputs', 'steps'}, record) of a `./` action as the workspace has it now
+    """(folder, what plan.describe gives, record) of a `./` action as the workspace has it now
     (RT-RES-2). The record says what was read, and whether the plan's preview still holds."""
     uses = step['uses']
     folder = join(workspace, uses)  # kept as GitHub has it: <workspace>/./path
@@ -32,7 +32,7 @@ def local(step, ctx, backend, workspace, join):
         raise ActionError([f"Can't find 'action.yml', 'action.yaml' or 'Dockerfile' under '{folder}'. Did you forget "
                            'to run actions/checkout before running your local action?'])
     try:
-        found = plan.expand(metadata.parse(data, name, uses), uses, ctx, step['index'])
+        found = plan.describe(metadata.parse(data, name, uses), uses, ctx, step['index'], step.get('with') or {})
         for reason in plan.unsupported(found['steps']):
             raise Unsupported(reason)
     except metadata.MetadataError as error:
@@ -43,7 +43,7 @@ def local(step, ctx, backend, workspace, join):
         raise ActionError([where, f'Failed to load {path}']) from None
     except Unsupported as error:
         raise ActionError([f'EasyCI cannot run {uses}: {error}'], terminal=str(error)) from None
-    preview = {key: step.get(key) for key in ('inputs', 'outputs', 'steps')}
+    preview = {key: step.get(key) for key in found}
     return folder, found, {'read_from': 'workspace', 'metadata_sha256': store.digest_bytes(data),
                            'same_as_plan': found == preview}
 
@@ -66,8 +66,10 @@ def archive(step, loader, self_archive):
 def inputs(declared, given, ctx):
     """(the `inputs` context, warnings). Defaults may hold expressions; names match in any case; an
     input the action does not declare warns and is still there (RT-IN-2, RT-IN-3)."""
-    values = {name: expr.to_str(expr.interpolate(spec['default'], ctx)) if spec['default'] is not None else ''
-              for name, spec in declared.items()}
+    passed = {str(name).casefold() for name in given}
+    declared = dict(sorted(declared.items(), key=lambda item: item[1].get('order', 0)))  # plan.json sorts its keys
+    values = {name: expr.to_str(expr.interpolate(spec['default'], ctx))
+              if spec['default'] is not None and name.casefold() not in passed else '' for name, spec in declared.items()}
     by_fold, unexpected = {name.casefold(): name for name in declared}, []
     for name, value in given.items():
         known = by_fold.get(str(name).casefold())

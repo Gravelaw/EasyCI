@@ -166,6 +166,7 @@ class ActionTest(ecsupport.EasyCITest):
     def setUp(self):
         super().setUp()
         self.actions = self.tmp / 'actions'
+        self.remote('action.yml', 'runs: {using: docker, image: Dockerfile}\n', repo='acme/dock')
         patcher = mock.patch.dict(os.environ, FAKE_GH_ACTIONS=str(self.actions))
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -208,11 +209,11 @@ class Planning(ActionTest):
         self.assertIn('no earlier checkout', job['steps'][0]['action']['preview'])
 
     def test_what_cannot_run_is_named(self):
-        self.remote('action.yml', COMPOSITE + '    - uses: acme/js@v2\n')
+        self.remote('action.yml', COMPOSITE + '    - uses: acme/dock@v2\n')
         loop = COMPOSITE + '    - uses: $/loop\n'
         for number, (uses, reason) in enumerate((
-                ('acme/js@v1', 'unsupported_uses:acme/js@v1'),
-                ('acme/tools@v1', 'unsupported_uses:acme/js@v2 (used by acme/tools@v1)'),
+                ('acme/dock@v1', 'unsupported_uses:acme/dock@v1'),
+                ('acme/tools@v1', 'unsupported_uses:acme/dock@v2 (used by acme/tools@v1)'),
                 ('missing/repo@v1', 'action_not_found:missing/repo@v1'),
                 ('acme/tools/nowhere@v1', 'action_not_found:acme/tools/nowhere@v1'),
                 ('docker://alpine:3', 'unsupported_uses:docker://alpine:3'),
@@ -247,10 +248,10 @@ class Planning(ActionTest):
                          ('run', 'remote', 'tools', 'inner', 'v1'))
 
     def test_the_plan_shows_the_whole_action_around_a_step_that_cannot_run(self):
-        action = COMPOSITE + '    - {run: echo, shell: bash}\n    - uses: acme/js@v1\n'
+        action = COMPOSITE + '    - {run: echo, shell: bash}\n    - uses: acme/dock@v1\n'
         _, _, job = self.plan('      - uses: $/a\n', {'a/action.yml': action})
         self.assertEqual([s['kind'] for s in job['steps'][0]['steps']], ['run', 'unsupported'])
-        self.assertEqual(job['unsupported'], ['unsupported_uses:acme/js@v1 (used by $/a)'])
+        self.assertEqual(job['unsupported'], ['unsupported_uses:acme/dock@v1 (used by $/a)'])
 
     def test_setup_steps_inside_an_action(self):
         action = ("inputs:\n  node: {default: '25'}\nruns:\n  using: composite\n  steps:\n"
@@ -441,7 +442,7 @@ class Running(ActionTest):
     def test_an_action_that_became_unsupported_fails_the_job(self):
         # continue-on-error must not turn "EasyCI cannot run this" into a pass.
         steps = ('      - uses: actions/checkout@v4\n'
-                 "      - run: |\n          printf 'runs:\\n  using: node24\\n  main: x.js\\n' > act/action.yml\n"
+                 "      - run: |\n          printf 'runs:\\n  using: docker\\n  image: x\\n' > act/action.yml\n"
                  '      - {uses: ./act, continue-on-error: true}\n      - run: echo not-reached\n')
         data, log, _, _ = self.go(steps, {'act/action.yml': greet(), 'act/marker.txt': ''})
         self.assertEqual((data['state'], data['jobs'][0]['reason']), ('failed', 'unsupported_uses:./act'))

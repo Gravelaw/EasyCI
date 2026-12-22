@@ -82,8 +82,7 @@ def run_checks(repo_info=None):
 
 
 def node_checks(backends, distros_found):
-    """Is the Node 24 that JavaScript actions run on there? Not required until the action
-    runtime runs actions (docs/spec/RUNTIME.md, slice R0)."""
+    """Is the Node 24 that JavaScript actions run on there? Only workflows that use such actions need it."""
     from easyci.actions import node
     names = {d['name'] for d in distros_found or []}
     default = next((d['name'] for d in distros_found or [] if d['default']), None)

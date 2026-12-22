@@ -271,8 +271,9 @@ def default_env(github, runner, runner_workspace):
 
 
 def step_env(github):
-    """The variables that differ from step to step. GITHUB_ACTION_PATH exists only inside a
-    composite action; the repository and ref are empty except for JavaScript actions (slice R2)."""
+    """The variables that differ from step to step. GITHUB_ACTION_PATH exists only inside a composite
+    action (also for the JavaScript actions it uses); the repository and ref are empty except for
+    JavaScript actions from another repository."""
     env = {'GITHUB_ACTION': github.get('action') or '', 'GITHUB_ACTION_REF': github.get('action_ref') or '',
            'GITHUB_ACTION_REPOSITORY': github.get('action_repository') or ''}
     if github.get('action_path'):

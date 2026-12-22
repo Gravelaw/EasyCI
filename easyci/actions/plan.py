@@ -1,11 +1,12 @@
 """Plan a step that uses an action (docs/spec/RUNTIME.md, section 4; RT-RES, RT-COMP).
 
-Remote and `$/` composite actions are expanded into the plan, so `easyci plan` shows exactly what
+Remote and `$/` actions are read when planning. Composite ones are expanded into the plan, so `easyci plan` shows exactly what
 will run. A local `./` action can only be known when its step starts, because an earlier step may
 change it; the plan holds a preview read from the tested commit, and the supervisor calls `expand`
 again with the workspace's own action.yml.
 
-JavaScript actions (slice R2) and Docker actions (slice R4) are still `unsupported_uses:`.
+A JavaScript action becomes one step of the kind `javascript` with its `runs`: the files and conditions
+of its `pre`, `main` and `post`. Docker actions (slice R4) are still `unsupported_uses:`.
 """
 import posixpath
 
@@ -14,8 +15,9 @@ from easyci.actions import metadata, refs, resolve
 from easyci.expr import Unsupported
 
 MAX_DEPTH = 10  # composite actions nested in one another, as GitHub documents
-LATER = {'node': 'a JavaScript action (EasyCI runs these from slice R2 of its action runtime)',
-         'docker': 'a Docker action (EasyCI runs these from slice R4 of its action runtime)'}
+# JavaScript actions that only hand something to a service of GitHub's, which a local run has not got.
+GITHUB_ONLY = ('actions/upload-artifact/merge', 'actions/attest', 'actions/attest-', 'actions/deploy-pages',
+               'actions/dependency-review-action', 'github/codeql-action/')
 
 
 class Loader:
@@ -94,6 +96,9 @@ def plan_uses(out, uses, ctx):
         name = '/'.join(p for p in (outer['owner'], outer['repo'], parsed['path']) if p)
         parsed = {**outer, 'text': f'{name}@{outer["ref"]}', 'path': parsed['path']}
     action = {'kind': parsed['kind'], 'path': parsed['path']}
+    name = uses.partition('@')[0].lower() + '/'
+    if any(name.startswith(prefix if prefix.endswith(('-', '/')) else prefix + '/') for prefix in GITHUB_ONLY):
+        raise Unsupported(f'unsupported_uses:{uses} (it needs a service only GitHub has)')
     meta = None
     if parsed['kind'] == 'local':
         meta = preview(action, parsed, loader, ctx)
@@ -112,12 +117,13 @@ def plan_uses(out, uses, ctx):
     if meta is None:
         out.update(steps=[], decision=f'run the action in the workspace when the step starts ({action["preview"]})')
         return
-    out.update(expand(meta, uses, {**ctx, 'remote': parsed if parsed['kind'] == 'remote' else outer,
-                                   'conditional': ctx.get('conditional') or out.get('if')}, out['index']))
+    out.update(describe(meta, uses, {**ctx, 'remote': parsed if parsed['kind'] == 'remote' else outer,
+                                     'conditional': ctx.get('conditional') or out.get('if')}, out['index'], out['with']))
     where = {'local': 'read again from the workspace when the step starts',
              'self': f'from this repository at {loader.commit[:12]}',
              'remote': f'from commit {action.get("sha", "")[:12]}'}[parsed['kind']]
-    out['decision'] = f'run the composite action\'s {len(out["steps"])} step(s), {where}'
+    out['decision'] = (f'run the composite action\'s {len(out["steps"])} step(s), {where}' if out['kind'] == 'composite' else
+                       f'run the JavaScript action on EasyCI\'s Node {metadata.NODE_RUNTIME[4:]}, {where}')
 
 
 def preview(action, parsed, loader, ctx):
@@ -141,20 +147,46 @@ def preview(action, parsed, loader, ctx):
     return meta
 
 
-def expand(meta, uses, ctx, index):
+def describe(meta, uses, ctx, index, given=()):
+    """What the plan holds of an action besides where it is: {'kind', 'inputs', 'outputs', 'steps'}, and
+    `runs` for a JavaScript action. `given`: the step's `with:`; the default of an input in it is not used."""
+    if meta['kind'] == 'composite':
+        return {'kind': 'composite', **expand(meta, uses, ctx, index, given)}
+    if meta['kind'] != 'node':
+        raise Unsupported(f'unsupported_uses:{uses}')
+    runs = {key: expr.to_str(meta['runs'][key]) for key in ('pre', 'main', 'post', 'pre-if', 'post-if')
+            if meta['runs'].get(key) not in (None, '')}
+    runs['deprecated'] = bool(meta['warnings'])
+    try:
+        check_defaults(meta, given)
+        for key in ('pre-if', 'post-if'):
+            if key in runs:
+                expr.parse_condition(runs[key], without=('needs',))
+    except Unsupported as error:
+        raise Unsupported(used_by(error, uses)) from None
+    return {'kind': 'javascript', 'inputs': meta['inputs'], 'outputs': {}, 'steps': [], 'runs': runs}
+
+
+def used_by(error, uses):
+    text = str(error)
+    return text if ' (used by ' in text else f'{text} (used by {uses})'
+
+
+def check_defaults(meta, given):
+    given = {str(name).casefold() for name in given}
+    for name, spec in meta['inputs'].items():
+        if name.casefold() not in given:
+            expr.check_template(spec['default'], without=('env', 'needs', 'steps'))  # as GitHub's schema
+
+
+def expand(meta, uses, ctx, index, given=()):
     """{'inputs', 'outputs', 'steps'} of a composite action: every step planned like a job's step,
     numbered `<index>.<n>`. One that cannot run has the kind `unsupported` (see `unsupported`), so the
     plan shows the whole action; the job then does not run."""
     from easyci import workflow
-    if meta['kind'] != 'composite':
-        raise Unsupported(f'unsupported_uses:{uses}')
     outputs = {name: expr.to_str(spec.get('value')) for name, spec in meta['outputs'].items()}
     inner = {**ctx, 'composite': True, 'defaults': {}, 'depth': ctx.get('depth', 0) + 1}
     steps = []
-
-    def refuse(error):
-        text = str(error)
-        return text if ' (used by ' in text else f'{text} (used by {uses})'
     for number, step in enumerate(meta['runs']['steps'], 1):
         if not isinstance(step, dict):
             raise Unsupported(f'action_metadata_invalid:{uses}')
@@ -162,22 +194,29 @@ def expand(meta, uses, ctx, index):
             planned = workflow.plan_step(f'{index}.{number}', step, inner)
         except Unsupported as error:
             planned = {'index': f'{index}.{number}', 'name': workflow.step_name(step), 'kind': 'unsupported',
-                       'if': step.get('if'), 'uses': step.get('uses'), 'decision': refuse(error)}
+                       'if': step.get('if'), 'uses': step.get('uses'), 'decision': used_by(error, uses)}
         workflow.note_checkout(inner, planned, step.get('if') or ctx.get('conditional'))
         steps.append(planned)
     try:
-        for spec in meta['inputs'].values():
-            expr.check_template(spec['default'], without=('env', 'needs', 'steps'))  # as GitHub's schema
+        check_defaults(meta, given)
         expr.check_template(outputs, ('inputs',), ('needs',))
         workflow.refuse_unprovided_outputs({'steps': meta['runs']['steps'], 'outputs': outputs}, steps)
     except Unsupported as error:
-        raise Unsupported(refuse(error)) from None
+        raise Unsupported(used_by(error, uses)) from None
     return {'inputs': meta['inputs'], 'outputs': outputs, 'steps': steps}
 
 
 def unsupported(steps):
     """The reasons of every step, inside actions too, that EasyCI cannot run."""
     return [step['decision'] for step in nested(steps) if step['kind'] == 'unsupported']
+
+
+def has_phase(step, phase):
+    """Whether a planned action has a `pre` or `post`, itself or in an action it uses. GitHub runs the `pre`
+    of actions fetched before the job, so not that of a `./` action or of the actions inside it."""
+    if phase == 'pre' and (step.get('action') or {}).get('kind') == 'local':
+        return False
+    return phase in (step.get('runs') or {}) or any(has_phase(inner, phase) for inner in step.get('steps') or [])
 
 
 def nested(steps):
